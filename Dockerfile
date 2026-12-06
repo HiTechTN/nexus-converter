@@ -1,8 +1,8 @@
 # ─── Stage 1: Build ────────────────────────────────────────────────────────────
 FROM node:20-alpine AS builder
 
-# Install pnpm + bash (for postinstall scripts)
-RUN npm install -g pnpm && apk add --no-cache bash
+# Install pnpm + bash + build tools (needed for better-sqlite3 native compilation)
+RUN npm install -g pnpm && apk add --no-cache bash build-base python3
 
 WORKDIR /app
 
@@ -34,7 +34,7 @@ RUN pnpm --filter @workspace/media-converter run build
 # ─── Stage 2: Production ──────────────────────────────────────────────────────
 FROM node:20-alpine
 
-RUN apk add --no-cache ffmpeg python3 py3-pip
+RUN apk add --no-cache ffmpeg python3 py3-pip build-base
 RUN pip3 install --break-system-packages yt-dlp
 
 # Install pnpm
