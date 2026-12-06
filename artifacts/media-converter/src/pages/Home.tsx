@@ -219,9 +219,15 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   LIRE LE FICHIER
                 </button>
               )}
-              <a
-                href={downloadUrl}
-                download={sseProgress.fileName || `converted.${currentFormat}`}
+              <button
+                onClick={() => {
+                  const a = document.createElement("a");
+                  a.href = downloadUrl;
+                  a.download = sseProgress.fileName || `converted.${currentFormat}`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                }}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3
                            bg-[#e94560] text-white font-display text-sm tracking-wider rounded-lg
                            hover:bg-[#d63850] transition-all hover-glow"
@@ -232,7 +238,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
                 TÉLÉCHARGER
-              </a>
+              </button>
             </div>
           </motion.div>
         )}

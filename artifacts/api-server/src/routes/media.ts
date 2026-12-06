@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import multer from "multer";
 import { existsSync, mkdirSync, createReadStream, unlinkSync } from "fs";
 import { stat } from "fs/promises";
@@ -17,9 +17,12 @@ import {
   updateJob,
   addSSEClient,
   removeSSEClient,
+  removeJob,
   sendSSEEvent,
 } from "../services/job-manager.js";
 import { ConvertRequestSchema, MediaInfoRequestSchema } from "@workspace/api-zod";
+import { db, nowISO } from "../database/db.js";
+import { AuthRequest } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -47,7 +50,7 @@ const upload = multer({
 
 // ─── GET /api/media/info ─────────────────────────────────────────────────────
 
-router.post("/api/media/info", async (req: Request, res: Response) => {
+router.post("/info", async (req: Request, res: Response) => {
   try {
     const parsed = MediaInfoRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -67,7 +70,7 @@ router.post("/api/media/info", async (req: Request, res: Response) => {
 
 // ─── POST /api/media/convert ────────────────────────────────────────────────
 
-router.post("/api/media/convert", async (req: Request, res: Response) => {
+router.post("/convert", async (req: Request, res: Response) => {
   try {
     const parsed = ConvertRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -78,12 +81,22 @@ router.post("/api/media/convert", async (req: Request, res: Response) => {
     }
 
     const { url, format, quality } = parsed.data;
-    const job = createJob(format, quality, url);
+    const authReq = req as AuthRequest;
+    const job = createJob(format, quality, url, authReq.user?.id);
+
+    // Record download entry (pending)
+    if (authReq.user?.id) {
+      db.prepare(
+        "INSERT INTO downloads (id, user_id, url, format, quality, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(job.id, authReq.user.id, url, format, quality, "queued", nowISO());
+    }
 
     // Start conversion in background (don't await)
-    processConversion(job.id, url, format, quality).catch((err) => {
-      console.error(`Job ${job.id} failed:`, err);
-    });
+    processConversion(job.id, url, format, quality, authReq.user?.id).catch(
+      (err) => {
+        console.error(`Job ${job.id} failed:`, err);
+      }
+    );
 
     return res.status(201).json({
       jobId: job.id,
@@ -98,8 +111,8 @@ router.post("/api/media/convert", async (req: Request, res: Response) => {
 
 // ─── GET /api/media/progress/:jobId (SSE) ───────────────────────────────────
 
-router.get("/api/media/progress/:jobId", (req: Request, res: Response) => {
-  const { jobId } = req.params;
+router.get("/progress/:jobId", (req: Request, res: Response) => {
+  const { jobId } = req.params as { jobId: string };
   const job = getJob(jobId);
 
   if (!job) {
@@ -143,8 +156,8 @@ router.get("/api/media/progress/:jobId", (req: Request, res: Response) => {
 
 // ─── GET /api/media/download/:jobId ─────────────────────────────────────────
 
-router.get("/api/media/download/:jobId", (req: Request, res: Response) => {
-  const { jobId } = req.params;
+router.get("/download/:jobId", (req: Request, res: Response) => {
+  const { jobId } = req.params as { jobId: string };
   const job = getJob(jobId);
 
   if (!job) {
@@ -177,13 +190,20 @@ router.get("/api/media/download/:jobId", (req: Request, res: Response) => {
         // ignore
       }
     }
+    // Remove the job from memory after download completes
+    removeJob(jobId);
+  });
+
+  stream.on("error", () => {
+    // Remove the job from memory on stream error too
+    removeJob(jobId);
   });
 });
 
 // ─── POST /api/media/upload ─────────────────────────────────────────────────
 
 router.post(
-  "/api/media/upload",
+  "/upload",
   upload.single("file"),
   async (req: Request, res: Response) => {
     try {
@@ -199,15 +219,36 @@ router.post(
         return res.status(400).json({ error: "Format invalide" });
       }
 
-      const job = createJob(format, quality);
+      const authReq = req as AuthRequest;
+      const job = createJob(format, quality, undefined, authReq.user?.id);
       const filePath = req.file.path;
 
+      // Record download entry (pending)
+      if (authReq.user?.id) {
+        db.prepare(
+          "INSERT INTO downloads (id, user_id, url, format, quality, file_name, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).run(
+          job.id,
+          authReq.user.id,
+          null,
+          format,
+          quality,
+          req.file.originalname,
+          "queued",
+          nowISO()
+        );
+      }
+
       // Process local file conversion in background
-      processLocalFileConversion(job.id, filePath, format, quality).catch(
-        (err) => {
-          console.error(`Upload job ${job.id} failed:`, err);
-        }
-      );
+      processLocalFileConversion(
+        job.id,
+        filePath,
+        format,
+        quality,
+        authReq.user?.id
+      ).catch((err) => {
+        console.error(`Upload job ${job.id} failed:`, err);
+      });
 
       return res.status(201).json({
         jobId: job.id,
@@ -228,7 +269,8 @@ async function processConversion(
   jobId: string,
   url: string,
   format: string,
-  quality: string
+  quality: string,
+  userId?: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Démarrage de la conversion..." });
@@ -259,10 +301,23 @@ async function processConversion(
       fileSize: stats,
       percent: 100,
     });
+
+    // Record completed download in database
+    if (userId) {
+      db.prepare(
+        "UPDATE downloads SET status = ?, file_name = ?, file_size = ?, completed_at = ? WHERE id = ?"
+      ).run("completed", result.fileName, stats, nowISO(), jobId);
+    }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
     updateJob(jobId, { status: "failed", error: message });
     sendSSEEvent(jobId, "error", { message });
+
+    if (userId) {
+      db.prepare(
+        "UPDATE downloads SET status = ?, completed_at = ? WHERE id = ?"
+      ).run("failed", nowISO(), jobId);
+    }
   }
 }
 
@@ -270,7 +325,8 @@ async function processLocalFileConversion(
   jobId: string,
   filePath: string,
   format: string,
-  quality: string
+  quality: string,
+  userId?: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Conversion du fichier local..." });
@@ -300,6 +356,12 @@ async function processLocalFileConversion(
       });
 
       proc.on("close", (code) => {
+        // Nettoyer le fichier uploadé (entrée) après la conversion
+        try {
+          unlinkSync(filePath);
+        } catch {
+          // ignore
+        }
         if (code === 0) resolve();
         else reject(new Error(`FFmpeg exited with code ${code}`));
       });
@@ -322,10 +384,29 @@ async function processLocalFileConversion(
       fileSize: stats,
       percent: 100,
     });
+
+    // Record completed download in database
+    if (userId) {
+      db.prepare(
+        "UPDATE downloads SET status = ?, file_name = ?, file_size = ?, completed_at = ? WHERE id = ?"
+      ).run("completed", `converted.${format}`, stats, nowISO(), jobId);
+    }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
+    // Nettoyer le fichier uploadé (entrée) en cas d'échec
+    try {
+      unlinkSync(filePath);
+    } catch {
+      // ignore
+    }
     updateJob(jobId, { status: "failed", error: message });
     sendSSEEvent(jobId, "error", { message });
+
+    if (userId) {
+      db.prepare(
+        "UPDATE downloads SET status = ?, completed_at = ? WHERE id = ?"
+      ).run("failed", nowISO(), jobId);
+    }
   }
 }
 
@@ -356,5 +437,22 @@ async function getFileSize(filePath: string): Promise<number> {
   const stats = await stat(filePath);
   return stats.size;
 }
+
+// ─── Gestionnaire d'erreurs Multer (taille fichier, etc.) ────────────────────
+
+router.use(
+  (err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return res.status(400).json({
+          error: "Fichier trop volumineux",
+          details: `Taille maximale autorisée: ${MAX_FILE_SIZE / (1024 * 1024)} MB`,
+        });
+      }
+      return res.status(400).json({ error: err.message });
+    }
+    next(err);
+  }
+);
 
 export default router;

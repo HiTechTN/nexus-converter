@@ -4,9 +4,15 @@ import { v4 as uuid } from "uuid";
 const jobs = new Map<string, Job>();
 const sseClients = new Map<string, Set<SSEClient>>();
 
-export function createJob(format: string, quality: string, url?: string): Job {
+export function createJob(
+  format: string,
+  quality: string,
+  url?: string,
+  userId?: string
+): Job {
   const job: Job = {
     id: uuid(),
+    userId,
     status: "queued",
     url,
     format,
