@@ -346,8 +346,35 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      # android-actions/setup-android@v3 fails on the current ubuntu-latest
+      # image. Use the SDK already on the runner, or install the command-line
+      # tools ourselves when ANDROID_HOME is empty.
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME}" ]; then
+            export ANDROID_HOME="$HOME/android-sdk"
+            export ANDROID_SDK_ROOT="$ANDROID_HOME"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -qo /tmp/cmdline-tools.zip -d /tmp/android-cmdline-tools
+            mv /tmp/android-cmdline-tools/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+            echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          fi
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile=false
@@ -358,21 +385,21 @@ jobs:
           name: web-build
           path: artifacts/media-converter/dist/
 
-      - name: Add & Sync Capacitor Android
+      - name: Add and sync Capacitor Android platform
+        working-directory: artifacts/nexus-mobile
+        env:
+          RELEASE_VERSION: ${{ needs.build-web.outputs.version }}
         run: |
-          cd artifacts/nexus-mobile
           [ -d android ] || npx cap add android
           npx cap sync android
+          VERSION_CODE=$(echo "$RELEASE_VERSION" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
+          sed -i -E "s/versionCode [0-9]+/versionCode ${VERSION_CODE}/; s/versionName \"[^\"]*\"/versionName \"${RELEASE_VERSION}\"/" android/app/build.gradle
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          chmod +x android/gradlew
 
-      - name: Build Android APK (debug)
-        run: |
-          cd artifacts/nexus-mobile/android
-          ./gradlew assembleDebug
-
-      - name: Build Android AAB (release)
-        run: |
-          cd artifacts/nexus-mobile/android
-          ./gradlew bundleRelease
+      - name: Build Android APK and AAB
+        working-directory: artifacts/nexus-mobile/android
+        run: ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
         env:
           ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -380,14 +407,18 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Rename Android artifacts
+        shell: bash
         run: |
+          set -euo pipefail
           VERSION="${{ needs.build-web.outputs.version }}"
           APK_SRC="artifacts/nexus-mobile/android/app/build/outputs/apk/debug/app-debug.apk"
           AAB_SRC="artifacts/nexus-mobile/android/app/build/outputs/bundle/release/app-release.aab"
-          [ -f "$APK_SRC" ] && cp "$APK_SRC" "artifacts/nexus-mobile/android/app/build/outputs/apk/debug/NEXUS-Converter-${VERSION}.apk"
-          [ -f "$AAB_SRC" ] && cp "$AAB_SRC" "artifacts/nexus-mobile/android/app/build/outputs/bundle/release/NEXUS-Converter-${VERSION}.aab"
+          test -f "$APK_SRC"
+          test -f "$AAB_SRC"
+          cp "$APK_SRC" "artifacts/nexus-mobile/android/app/build/outputs/apk/debug/NEXUS-Converter-${VERSION}.apk"
+          cp "$AAB_SRC" "artifacts/nexus-mobile/android/app/build/outputs/bundle/release/NEXUS-Converter-${VERSION}.aab"
 
-      - name: Upload Android APK
+      - name: Upload Android APK and AAB
         uses: actions/upload-artifact@v4
         with:
           name: mobile-android
