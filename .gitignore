@@ -47,3 +47,6 @@ data/
 *.db-wal
 *.db-shm
 artifacts/nexus-desktop/release/
+
+# Generated Capacitor Android project
+artifacts/nexus-mobile/android/
