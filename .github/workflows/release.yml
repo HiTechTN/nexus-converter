@@ -40,6 +40,23 @@ concurrency:
 
 jobs:
   # ──────────────────────────────────────────────────────────────────────────
+  # 0. CHECK VERSION (gate: no job below runs on a mismatch)
+  # ──────────────────────────────────────────────────────────────────────────
+  check-version:
+    name: "🔢 Check tag version"
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Tag version must match package versions
+        run: bash scripts/check-version.sh
+
+  # ──────────────────────────────────────────────────────────────────────────
   # 1. BUILD WEB (base pour tous les autres packages)
   # ──────────────────────────────────────────────────────────────────────────
   build-web:
@@ -102,9 +119,11 @@ jobs:
           zip -r nexus-web-${{ steps.version.outputs.version }}.zip dist/
 
       - name: Package api-server dist as zip
-        run: |
-          cd artifacts/api-server
-          zip -r nexus-api-server-${{ steps.version.outputs.version }}.zip dist/
+        # Standalone zip: dist + flat node_modules + package.json.
+        # scripts/package-api.sh copies the built dist and the two
+        # workspace libraries, then installs the production modules
+        # flat with npm, so the zip starts alone after unzip.
+        run: bash scripts/package-api.sh ${{ steps.version.outputs.version }}
 
       - name: Upload web zip for release
         uses: actions/upload-artifact@v4
@@ -117,7 +136,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: api-server-dist-zip
-          path: artifacts/api-server/nexus-api-server-*.zip
+          path: release/nexus-api-server-*.zip
           retention-days: 3
 
   # ──────────────────────────────────────────────────────────────────────────
@@ -346,6 +365,18 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      # Fail fast on bad signing secrets, before the long SDK and
+      # Gradle steps. Accepts ANDROID_KEYSTORE_BASE64 or a file path
+      # in ANDROID_KEYSTORE_PATH. Never prints a password.
+      - name: Check Android signing secrets
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 artifacts/nexus-mobile/scripts/check-android-signing.py
+
       # android-actions/setup-android@v3 fails on the current ubuntu-latest
       # image. Do not trust the runner SDK: always install a fresh copy of
       # the command-line tools and the packages this project needs.
@@ -399,12 +430,11 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           chmod +x android/gradlew
 
-          # Release signing. The Android job passes four secrets:
-          # ANDROID_KEYSTORE_PATH is the path of the keystore file,
-          # ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD are passwords,
-          # ANDROID_KEY_ALIAS is the name of the key in the keystore.
-          # If ANDROID_KEYSTORE_PATH is empty, the release build stays
-          # unsigned and Google Play refuses the AAB. The log says so.
+          # Release signing. The "Check Android signing secrets" step
+          # already verified the secrets and set ANDROID_KEYSTORE_PATH
+          # to the verified file (path secret, or decoded base64 secret)
+          # in GITHUB_ENV. If no signing secret is set, the release
+          # build stays unsigned and Google Play refuses the AAB.
           python3 scripts/apply-release-signing.py android/app/build.gradle
 
       - name: Build Android debug APK
@@ -417,10 +447,10 @@ jobs:
 
       - name: Build Android AAB
         working-directory: artifacts/nexus-mobile/android
-        if: ${{ env.ANDROID_KEYSTORE_PATH != '' }}
+        if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
         run: ./gradlew bundleRelease --no-daemon --stacktrace
         env:
-          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
@@ -434,7 +464,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Android AAB
-        if: ${{ env.ANDROID_KEYSTORE_PATH != '' }}
+        if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: mobile-android-aab
@@ -577,8 +607,18 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────────
   create-release:
     name: "🏷️ Create GitHub Release"
-    if: ${{ always() && needs.build-web.result == 'success' }}
-    needs: [build-web, desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios, docker-image]
+    # Run after every platform job, even if one of them fails.
+    # The needs list only makes this job wait. The if condition is
+    # the gate. It requires the version check, the web build, and
+    # the Android job. A failed iOS or macOS job does not block
+    # this job, so the Android APK and AAB still publish. A failed,
+    # skipped, or cancelled Android job blocks this job, so GitHub
+    # does not publish a release with no APK file. Platform
+    # artifacts are optional in the steps below, except the APK:
+    # a missing iOS or macOS folder is skipped, a missing APK
+    # fails the Prepare step.
+    if: ${{ always() && needs.check-version.result == 'success' && needs.build-web.result == 'success' && needs.mobile-android.result == 'success' }}
+    needs: [build-web, desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios, docker-image, check-version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -637,8 +677,34 @@ jobs:
             cp release-artifacts/mobile-ios/*.ipa release-assets/ 2>/dev/null || true
           fi
 
+          # Android is required. The gate above requires the Android
+          # job result. This check also fails if the APK file is
+          # missing, so the job cannot publish an empty release.
+          if ! find release-assets -name "*.apk" -print -quit | grep -q .; then
+            echo "::error::No APK file in release-assets/ — refusing to publish an empty release"
+            exit 1
+          fi
+
           echo "=== Release assets ==="
-          ls -lh release-assets/
+          ls -lhR release-assets/
+
+      # GitHub assets are flat: base name only, no folder in the URL.
+      # The checksums file stores base names, so it also checks a
+      # flat download folder. A duplicate base name fails here.
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.build-web.outputs.version }}"
+          CHECKSUMS="release-assets/SHA256SUMS-${VERSION}.txt"
+          (cd release-assets && find . -type f ! -name "SHA256SUMS-*.txt" -print0 \
+            | sort -z | xargs -0 sha256sum) \
+            | awk '{ n=$2; sub(/.*\//, "", n); print $1 "  " n }' \
+            | sort -k2,2 > /tmp/sums.txt
+          cut -d' ' -f3- /tmp/sums.txt | uniq -d | grep -q . && {
+            echo "::error::Duplicate asset names in release-assets/"; exit 1; }
+          mv /tmp/sums.txt "$CHECKSUMS"
+          cat "$CHECKSUMS"
+          test -s "$CHECKSUMS"
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -652,3 +718,27 @@ jobs:
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Verify the uploaded files: download them by tag, check the
+      # flat set of names and hashes against the checksums file.
+      - name: Verify uploaded release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build-web.outputs.version }}
+        run: |
+          set -euo pipefail
+          CHECKSUMS="release-assets/SHA256SUMS-${VERSION}.txt"
+          test -s "$CHECKSUMS"
+          mkdir -p /tmp/verify-assets && rm -f /tmp/verify-assets/*
+          gh release download "v${VERSION}" --pattern "*" --dir /tmp/verify-assets
+          test -n "$(ls -A /tmp/verify-assets)" || { echo "::error::No assets were downloaded"; exit 1; }
+          (cd /tmp/verify-assets && sha256sum *) | sort -k2,2 > /tmp/actual.txt
+          sort -k2,2 "$CHECKSUMS" > /tmp/expected.txt
+          # The checksums file itself is also an uploaded asset. It
+          # has no line for itself, so remove it from the actual set.
+          grep -v "SHA256SUMS-${VERSION}.txt" /tmp/actual.txt > /tmp/actual-filtered.txt
+          if ! diff -u /tmp/expected.txt /tmp/actual-filtered.txt; then
+            echo "::error::Uploaded assets do not match SHA256SUMS-${VERSION}.txt"
+            exit 1
+          fi
+          echo "All uploaded assets match their checksums."

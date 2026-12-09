@@ -214,10 +214,13 @@ Le job Android signe l'AAB de release avec les quatre secrets GitHub
 suivants. Google Play refuse un AAB non signé. Sans ces secrets, le job
 produit toujours un AAB, mais il affiche un avertissement.
 
-- `ANDROID_KEYSTORE_PATH` : chemin du fichier keystore sur le runner
+- `ANDROID_KEYSTORE_BASE64` : texte base64 du fichier keystore (recommandé). Le job le décode dans un fichier temporaire.
+- `ANDROID_KEYSTORE_PATH` : ou bien, chemin du fichier keystore sur le runner. Un texte base64 collé par erreur dans ce secret est aussi décodé.
 - `ANDROID_KEYSTORE_PASSWORD` : mot de passe du keystore
 - `ANDROID_KEY_ALIAS` : nom de la clé dans le keystore
 - `ANDROID_KEY_PASSWORD` : mot de passe de la clé
+
+Le script `artifacts/nexus-mobile/scripts/check-android-signing.py` vérifie ces secrets au début du job, avant le build long : il ouvre le keystore avec `keytool` et échoue vite avec un message clair si un secret est faux ou absent. Il n'affiche jamais un mot de passe. Sans secret de signature, il affiche un avertissement et le job continue sans signature.
 
 Le script `artifacts/nexus-mobile/scripts/apply-release-signing.py` ajoute
 la configuration de signature au `build.gradle` généré. Le job vérifie
