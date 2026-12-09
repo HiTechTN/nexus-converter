@@ -403,7 +403,7 @@ jobs:
           # ANDROID_KEY_ALIAS is the name of the key in the keystore.
           # If ANDROID_KEYSTORE_PATH is empty, the release build stays
           # unsigned and Google Play refuses the AAB. The log says so.
-          python3 artifacts/nexus-mobile/scripts/apply-release-signing.py android/app/build.gradle
+          python3 scripts/apply-release-signing.py android/app/build.gradle
 
       - name: Build Android APK and AAB
         working-directory: artifacts/nexus-mobile/android
