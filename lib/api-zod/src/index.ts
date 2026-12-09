@@ -18,6 +18,7 @@ export const HealthResponseSchema = z.object({
   timestamp: z.string().datetime(),
   version: z.string().optional(),
   uptime: z.number().optional(),
+  authRequired: z.boolean().optional(),
   checks: z
     .object({
       "yt-dlp": z.boolean().optional(),

@@ -1,16 +1,49 @@
 import { useState, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
+import {
+  getAuthToken,
+  setAuthToken,
+  useHealthCheck,
+  type AuthUser,
+} from "@workspace/api-client-react";
 import Home from "./pages/Home";
+import AuthPage from "./pages/Auth";
 import GamingUI from "./components/GamingUI";
 import ToolHealthBanner from "./components/ToolHealthBanner";
+
+const EMAIL_KEY = "nexus_user_email";
 
 export default function App() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [currentFormat, setCurrentFormat] = useState<string>("mp4");
+  const [token, setToken] = useState<string | null>(() => getAuthToken());
+  const [email, setEmail] = useState<string>(
+    () => localStorage.getItem(EMAIL_KEY) ?? ""
+  );
+  const [showAuth, setShowAuth] = useState(false);
+
+  const { data: health } = useHealthCheck();
+  const authRequired = health?.authRequired === true;
+  const mustLogin = authRequired && !token;
 
   const reset = () => {
     setJobId(null);
     setCurrentFormat("mp4");
+  };
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setToken(getAuthToken());
+    setEmail(user.email);
+    localStorage.setItem(EMAIL_KEY, user.email);
+    setShowAuth(false);
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setToken(null);
+    setEmail("");
+    localStorage.removeItem(EMAIL_KEY);
+    reset();
   };
 
   // Keyboard shortcut: N for new
@@ -51,18 +84,51 @@ export default function App() {
 
           {/* Main Content */}
           <main className="container mx-auto px-4 py-8 max-w-5xl">
-            <ToolHealthBanner />
-            <AnimatePresence mode="wait">
-              <Home
-                key={jobId || "home"}
-                jobId={jobId}
-                onJobStart={(id, format) => {
-                  setJobId(id);
-                  setCurrentFormat(format);
-                }}
-                currentFormat={currentFormat}
+            {mustLogin || showAuth ? (
+              <AuthPage
+                initialMode={mustLogin ? "login" : "register"}
+                onAuthenticated={handleAuthenticated}
+                onCancel={mustLogin ? undefined : () => setShowAuth(false)}
               />
-            </AnimatePresence>
+            ) : (
+              <>
+                <div className="flex items-center justify-end gap-3 mb-4 text-xs font-body">
+                  {token ? (
+                    <>
+                      <span className="text-[#8888aa]">{email}</span>
+                      <button
+                        onClick={handleLogout}
+                        className="px-3 py-1.5 border border-[#2a2a4a] rounded text-[#8888aa]
+                                   hover:text-white hover:border-[#e94560]/50 transition-all"
+                      >
+                        DÉCONNEXION
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => setShowAuth(true)}
+                      className="px-3 py-1.5 border border-[#2a2a4a] rounded text-[#8888aa]
+                                 hover:text-white hover:border-[#e94560]/50 transition-all"
+                    >
+                      CONNEXION / INSCRIPTION
+                    </button>
+                  )}
+                </div>
+
+                <ToolHealthBanner />
+                <AnimatePresence mode="wait">
+                  <Home
+                    key={jobId || "home"}
+                    jobId={jobId}
+                    onJobStart={(id, format) => {
+                      setJobId(id);
+                      setCurrentFormat(format);
+                    }}
+                    currentFormat={currentFormat}
+                  />
+                </AnimatePresence>
+              </>
+            )}
           </main>
 
           {/* Footer */}

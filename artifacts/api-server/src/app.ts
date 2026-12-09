@@ -44,10 +44,16 @@ app.use("/api/auth", authRouter);
 app.use("/api/user", authMiddleware, userRouter);
 app.use("/api/admin", authMiddleware, adminMiddleware, adminRouter);
 
-// Accounts are optional: the web UI has no login page yet, so media stays open
-// unless REQUIRE_AUTH=true. Set it to protect conversions and the daily limit.
+// Accounts are optional unless REQUIRE_AUTH=true. The progress stream and the
+// download link cannot send an Authorization header, so they stay open; their
+// job IDs are random and unguessable.
 if (process.env.REQUIRE_AUTH === "true") {
-  app.use("/api/media", authMiddleware, rateLimitMiddleware);
+  app.use("/api/media", (req, res, next) => {
+    const isLinkable =
+      req.path.startsWith("/progress/") || req.path.startsWith("/download/");
+    if (isLinkable) return next();
+    return authMiddleware(req, res, next);
+  });
   app.use("/api/tools", authMiddleware, adminMiddleware);
 }
 

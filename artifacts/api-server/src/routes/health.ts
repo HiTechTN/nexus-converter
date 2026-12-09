@@ -34,6 +34,7 @@ router.get("/api/healthz", (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     version: pkg.version ?? "unknown",
     uptime: process.uptime(),
+    authRequired: process.env.REQUIRE_AUTH === "true",
     checks: {
       "yt-dlp": ytDlpOk,
       ffmpeg: ffmpegOk,

@@ -17,6 +17,26 @@ function getBaseUrl(): string {
   return "http://localhost:3000";
 }
 
+// ─── Auth token ──────────────────────────────────────────────────────────────
+
+const TOKEN_KEY = "nexus_token";
+
+export function getAuthToken(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setAuthToken(token: string | null): void {
+  if (typeof localStorage === "undefined") return;
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -25,6 +45,7 @@ async function apiFetch<T>(
   const res = await fetch(url, {
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders(),
       ...options.headers,
     },
     ...options,
@@ -49,6 +70,52 @@ export function useHealthCheck(
     queryKey: ["health"],
     queryFn: () => apiFetch<HealthResponse>("/api/healthz"),
     refetchInterval: 30_000,
+    ...options,
+  });
+}
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+  subscription?: string;
+}
+
+export interface AuthResponse {
+  message?: string;
+  token: string;
+  user: AuthUser;
+}
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+export function useLogin(
+  options?: Omit<UseMutationOptions<AuthResponse, Error, Credentials>, "mutationFn">
+) {
+  return useMutation<AuthResponse, Error, Credentials>({
+    mutationFn: (data) =>
+      apiFetch<AuthResponse>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    ...options,
+  });
+}
+
+export function useRegister(
+  options?: Omit<UseMutationOptions<AuthResponse, Error, Credentials>, "mutationFn">
+) {
+  return useMutation<AuthResponse, Error, Credentials>({
+    mutationFn: (data) =>
+      apiFetch<AuthResponse>("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
     ...options,
   });
 }
@@ -120,6 +187,7 @@ export function useUploadFile(
     mutationFn: (formData) =>
       fetch(`${getBaseUrl()}/api/media/upload`, {
         method: "POST",
+        headers: authHeaders(),
         body: formData,
       }).then(async (res) => {
         if (!res.ok) {

@@ -22,8 +22,13 @@ import {
 import { ConvertRequestSchema, MediaInfoRequestSchema } from "@workspace/api-zod";
 import { db, nowISO } from "../database/db.js";
 import type { AuthRequest } from "../middleware/auth.js";
+import { rateLimitMiddleware } from "../middleware/rate-limit.js";
 
 const router = Router();
+
+// The daily limit counts conversions only, and only when accounts are required.
+const conversionLimit =
+  process.env.REQUIRE_AUTH === "true" ? [rateLimitMiddleware] : [];
 
 // Ensure temp directory
 const TMP_DIR = process.env.TMP_DIR || "./tmp";
@@ -69,7 +74,7 @@ router.post("/api/media/info", async (req: Request, res: Response) => {
 
 // ─── POST /api/media/convert ────────────────────────────────────────────────
 
-router.post("/api/media/convert", async (req: Request, res: Response) => {
+router.post("/api/media/convert", ...conversionLimit, async (req: Request, res: Response) => {
   try {
     const parsed = ConvertRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -191,6 +196,7 @@ router.get("/api/media/download/:jobId", (req: Request, res: Response) => {
 
 router.post(
   "/api/media/upload",
+  ...conversionLimit,
   upload.single("file"),
   async (req: Request, res: Response) => {
     try {
