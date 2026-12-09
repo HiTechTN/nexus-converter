@@ -40,4 +40,10 @@ coverage/
 
 # Local release artifacts
 release/
+
+# SQLite database
+data/
+*.db
+*.db-wal
+*.db-shm
 artifacts/nexus-desktop/release/

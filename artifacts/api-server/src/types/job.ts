@@ -6,6 +6,7 @@ export interface Job {
   id: string;
   status: JobStatus;
   url?: string;
+  userId?: string;
   format: string;
   quality: string;
   fileName?: string;

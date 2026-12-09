@@ -6,8 +6,19 @@ import { fileURLToPath } from "url";
 import healthRouter from "./routes/health.js";
 import mediaRouter from "./routes/media.js";
 import toolsRouter from "./routes/tools.js";
+import authRouter from "./routes/auth.js";
+import userRouter from "./routes/user.js";
+import adminRouter from "./routes/admin.js";
+import { initDatabase } from "./database/db.js";
+import { authMiddleware } from "./middleware/auth.js";
+import { rateLimitMiddleware } from "./middleware/rate-limit.js";
+import { adminMiddleware } from "./middleware/admin.js";
 
 const app = express();
+
+// ─── Database ────────────────────────────────────────────────────────────────
+
+initDatabase();
 
 // Frontend build served by the API (Docker / production mode).
 // The path follows this file, so it works from src/ and from dist/.
@@ -19,12 +30,27 @@ const hasFrontend = existsSync(frontendIndex);
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
-app.use(cors());
+// Empty CORS_ORIGINS keeps the API open, as before.
+const allowedOrigins = process.env.CORS_ORIGINS?.split(",").filter(Boolean);
+app.use(
+  cors({ origin: allowedOrigins?.length ? allowedOrigins : true, credentials: true })
+);
 app.use(express.json({ limit: "10mb" }));
 
 // ─── Routes ─────────────────────────────────────────────────────────────────
 
 app.use(healthRouter);
+app.use("/api/auth", authRouter);
+app.use("/api/user", authMiddleware, userRouter);
+app.use("/api/admin", authMiddleware, adminMiddleware, adminRouter);
+
+// Accounts are optional: the web UI has no login page yet, so media stays open
+// unless REQUIRE_AUTH=true. Set it to protect conversions and the daily limit.
+if (process.env.REQUIRE_AUTH === "true") {
+  app.use("/api/media", authMiddleware, rateLimitMiddleware);
+  app.use("/api/tools", authMiddleware, adminMiddleware);
+}
+
 app.use(mediaRouter);
 app.use(toolsRouter);
 

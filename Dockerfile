@@ -2,7 +2,8 @@
 FROM node:20-alpine AS builder
 
 # Install pnpm (same version as the project) + bash (for postinstall scripts)
-RUN npm install -g pnpm@9.15.9 && apk add --no-cache bash
+# build-base + python3 are needed to compile better-sqlite3
+RUN npm install -g pnpm@9.15.9 && apk add --no-cache bash build-base python3
 
 WORKDIR /app
 
@@ -37,7 +38,7 @@ RUN pnpm --filter @workspace/media-converter run build
 FROM node:20-alpine
 
 # deno: JavaScript runtime used by yt-dlp to solve YouTube challenges
-RUN apk add --no-cache ffmpeg python3 py3-pip deno
+RUN apk add --no-cache ffmpeg python3 py3-pip deno build-base
 RUN pip3 install --break-system-packages yt-dlp
 
 # Install pnpm (same version as the project)
@@ -64,12 +65,13 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Install production dependencies only
 RUN pnpm install --prod --no-frozen-lockfile
 
-# Create tmp directory
-RUN mkdir -p /app/tmp
+# Create tmp and data directories
+RUN mkdir -p /app/tmp /app/data
 
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV TMP_DIR=/app/tmp
+ENV DB_PATH=/app/data/nexus.db
 
 EXPOSE 3000
 

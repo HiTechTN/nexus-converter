@@ -187,6 +187,21 @@ Deno (`deno upgrade`). FFmpeg reste géré par le système.
 
 `GET /api/healthz` renvoie le même diagnostic dans `youtube.warnings`, et le
 statut passe à `degraded` tant qu'un avertissement existe.
+
+### Comptes et administration
+
+L'API garde les comptes, les abonnements et le panneau admin :
+
+- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- `GET /api/user/profile`, `GET /api/user/downloads`
+- `GET /api/admin/stats`, `GET /api/admin/users`
+
+La base SQLite est dans `DB_PATH` (défaut `./data/nexus.db`). Le secret des
+jetons est `JWT_SECRET` : changez-le en production.
+
+L'interface web n'a pas encore de page de connexion. Donc les conversions
+restent ouvertes par défaut. Mettez `REQUIRE_AUTH=true` pour exiger un compte
+et appliquer la limite de 5 conversions par jour.
 Si `JS runtimes: none` reste affiché, vérifier que `~/.deno/bin/deno` existe.
 L'image Docker installe déjà Deno et un yt-dlp récent : rien à faire dans le conteneur.
 

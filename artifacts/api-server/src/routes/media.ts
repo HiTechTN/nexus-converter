@@ -20,6 +20,8 @@ import {
   sendSSEEvent,
 } from "../services/job-manager.js";
 import { ConvertRequestSchema, MediaInfoRequestSchema } from "@workspace/api-zod";
+import { db, nowISO } from "../database/db.js";
+import type { AuthRequest } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -78,10 +80,17 @@ router.post("/api/media/convert", async (req: Request, res: Response) => {
     }
 
     const { url, format, quality } = parsed.data;
-    const job = createJob(format, quality, url);
+    const userId = (req as AuthRequest).user?.id;
+    const job = createJob(format, quality, url, userId);
+
+    if (userId) {
+      db.prepare(
+        "INSERT INTO downloads (id, user_id, url, format, quality, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(job.id, userId, url, format, quality, "queued", nowISO());
+    }
 
     // Start conversion in background (don't await)
-    processConversion(job.id, url, format, quality).catch((err) => {
+    processConversion(job.id, url, format, quality, userId).catch((err) => {
       console.error(`Job ${job.id} failed:`, err);
     });
 
@@ -197,12 +206,28 @@ router.post(
         return res.status(400).json({ error: "Format invalide" });
       }
 
-      const job = createJob(format, quality);
+      const userId = (req as AuthRequest).user?.id;
+      const job = createJob(format, quality, undefined, userId);
       const filePath = req.file.path;
       updateJob(job.id, { fileName: req.file.originalname });
 
+      if (userId) {
+        db.prepare(
+          "INSERT INTO downloads (id, user_id, url, format, quality, file_name, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).run(
+          job.id,
+          userId,
+          null,
+          format,
+          quality,
+          req.file.originalname,
+          "queued",
+          nowISO()
+        );
+      }
+
       // Process local file conversion in background
-      processLocalFileConversion(job.id, filePath, format, quality).catch(
+      processLocalFileConversion(job.id, filePath, format, quality, userId).catch(
         (err) => {
           console.error(`Upload job ${job.id} failed:`, err);
         }
@@ -227,7 +252,8 @@ async function processConversion(
   jobId: string,
   url: string,
   format: string,
-  quality: string
+  quality: string,
+  userId?: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Démarrage de la conversion..." });
@@ -253,6 +279,8 @@ async function processConversion(
       fileSize: stats,
     });
 
+    markDownloadCompleted(jobId, userId, result.fileName, stats);
+
     sendSSEEvent(jobId, "complete", {
       fileName: result.fileName,
       fileSize: stats,
@@ -261,6 +289,7 @@ async function processConversion(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
     updateJob(jobId, { status: "failed", error: message });
+    markDownloadFailed(jobId, userId);
     sendSSEEvent(jobId, "error", { message });
   }
 }
@@ -269,7 +298,8 @@ async function processLocalFileConversion(
   jobId: string,
   filePath: string,
   format: string,
-  quality: string
+  quality: string,
+  userId?: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Conversion du fichier local..." });
@@ -320,6 +350,8 @@ async function processLocalFileConversion(
       fileSize: stats,
     });
 
+    markDownloadCompleted(jobId, userId, `converted.${format}`, stats);
+
     sendSSEEvent(jobId, "complete", {
       fileName: `converted.${format}`,
       fileSize: stats,
@@ -328,6 +360,7 @@ async function processLocalFileConversion(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
     updateJob(jobId, { status: "failed", error: message });
+    markDownloadFailed(jobId, userId);
     sendSSEEvent(jobId, "error", { message });
   } finally {
     // The uploaded source file is not needed any more
@@ -418,6 +451,27 @@ function buildFfmpegArgs(input: string, output: string, format: string): string[
 async function getFileSize(filePath: string): Promise<number> {
   const stats = await stat(filePath);
   return stats.size;
+}
+
+// ─── Download history (only when a user is signed in) ───────────────────────
+
+function markDownloadCompleted(
+  jobId: string,
+  userId: string | undefined,
+  fileName: string,
+  fileSize: number
+): void {
+  if (!userId) return;
+  db.prepare(
+    "UPDATE downloads SET status = ?, file_name = ?, file_size = ?, completed_at = ? WHERE id = ?"
+  ).run("completed", fileName, fileSize, nowISO(), jobId);
+}
+
+function markDownloadFailed(jobId: string, userId: string | undefined): void {
+  if (!userId) return;
+  db.prepare(
+    "UPDATE downloads SET status = ?, completed_at = ? WHERE id = ?"
+  ).run("failed", nowISO(), jobId);
 }
 
 export default router;
