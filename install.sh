@@ -403,6 +403,23 @@ else
   fi
 fi
 
+# ─── 6. Deno (runtime JavaScript pour YouTube) ─────────────────────────────
+DENO_BIN="$(command -v deno 2>/dev/null || true)"
+[[ -z "$DENO_BIN" && -x "$HOME/.deno/bin/deno" ]] && DENO_BIN="$HOME/.deno/bin/deno"
+
+if [[ -z "$DENO_BIN" ]]; then
+  info "Installation de Deno (YouTube, sans sudo)..."
+  curl -fsSL https://deno.land/install.sh 2>/dev/null | sh -s -- -y >/dev/null 2>&1 || true
+  [[ -x "$HOME/.deno/bin/deno" ]] && DENO_BIN="$HOME/.deno/bin/deno"
+fi
+
+if [[ -n "$DENO_BIN" ]]; then
+  log "$("$DENO_BIN" --version 2>/dev/null | head -1) — OK"
+else
+  warn "Deno non installé — YouTube proposera moins de formats."
+  warn "  → curl -fsSL https://deno.land/install.sh | sh"
+fi
+
 # ─── Vérification finale des prérequis ─────────────────────────────────────
 step "VÉRIFICATION DES PRÉREQUIS"
 
@@ -425,6 +442,7 @@ check_and_print "pnpm"            "command -v pnpm"
 check_and_print "FFmpeg"          "command -v ffmpeg"
 check_and_print "Python 3"        "command -v $PYTHON_CMD"
 check_and_print "yt-dlp"          "command -v yt-dlp"
+check_and_print "Deno"            "test -x '$DENO_BIN'"
 
 echo ""
 
@@ -464,9 +482,6 @@ FRONTEND_PORT=$detected_frontend_port
 
 # Chemin vers yt-dlp (laisser vide pour détection automatique)
 YTDLP_PATH=
-
-# Chemin vers ffmpeg (laisser vide pour détection automatique)
-FFMPEG_PATH=
 
 # Dossier temporaire pour les fichiers convertis
 TMP_DIR=./tmp

@@ -1,18 +1,15 @@
 import { type Job, type JobStatus, type SSEClient } from "../types/job.js";
+import { unlinkSync, rmdirSync } from "fs";
+import { dirname, basename } from "path";
+import { tmpdir } from "os";
 import { v4 as uuid } from "uuid";
 
 const jobs = new Map<string, Job>();
 const sseClients = new Map<string, Set<SSEClient>>();
 
-export function createJob(
-  format: string,
-  quality: string,
-  url?: string,
-  userId?: string
-): Job {
+export function createJob(format: string, quality: string, url?: string): Job {
   const job: Job = {
     id: uuid(),
-    userId,
     status: "queued",
     url,
     format,
@@ -41,8 +38,36 @@ export function updateJob(
 }
 
 export function removeJob(jobId: string): void {
+  const job = jobs.get(jobId);
+  if (job?.filePath) {
+    deleteJobFile(job.filePath);
+  }
   jobs.delete(jobId);
   sseClients.delete(jobId);
+}
+
+/**
+ * Delete a job output file. Also remove the private temp directory
+ * that yt-dlp uses, when the file lives in one.
+ */
+export function deleteJobFile(filePath: string): void {
+  try {
+    unlinkSync(filePath);
+  } catch {
+    // already gone
+  }
+
+  const dir = dirname(filePath);
+  if (
+    dir.startsWith(tmpdir()) &&
+    basename(dir).startsWith("nexus-converter-")
+  ) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      // not empty or already gone
+    }
+  }
 }
 
 // ─── SSE ─────────────────────────────────────────────────────────────────────
@@ -86,13 +111,14 @@ export function sendSSEEvent(
   }
 }
 
-// Cleanup old jobs periodically (every 10 minutes, remove jobs older than 1 hour)
+// Cleanup old jobs periodically (every 10 minutes, remove jobs idle for 1 hour)
 setInterval(() => {
   const now = Date.now();
   const oneHour = 60 * 60 * 1000;
   for (const [id, job] of jobs) {
-    if (now - job.createdAt.getTime() > oneHour) {
+    if (job.status === "processing" || job.status === "queued") continue;
+    if (now - job.updatedAt.getTime() > oneHour) {
       removeJob(id);
     }
   }
-}, 10 * 60 * 1000);
+}, 10 * 60 * 1000).unref();

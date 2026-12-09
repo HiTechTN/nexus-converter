@@ -1,8 +1,8 @@
 # ─── Stage 1: Build ────────────────────────────────────────────────────────────
 FROM node:20-alpine AS builder
 
-# Install pnpm + bash + build tools (needed for better-sqlite3 native compilation)
-RUN npm install -g pnpm && apk add --no-cache bash build-base python3
+# Install pnpm (same version as the project) + bash (for postinstall scripts)
+RUN npm install -g pnpm@9.15.9 && apk add --no-cache bash
 
 WORKDIR /app
 
@@ -10,6 +10,7 @@ WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
 
 # Copy libs
+COPY lib/env-config ./lib/env-config/
 COPY lib/api-zod ./lib/api-zod/
 COPY lib/api-client-react ./lib/api-client-react/
 COPY lib/api-spec ./lib/api-spec/
@@ -22,6 +23,7 @@ COPY artifacts/media-converter ./artifacts/media-converter/
 RUN pnpm install --no-frozen-lockfile
 
 # Build shared libs
+RUN pnpm --filter @workspace/env-config run build
 RUN pnpm --filter @workspace/api-zod run build
 RUN pnpm --filter @workspace/api-client-react run build
 
@@ -34,11 +36,12 @@ RUN pnpm --filter @workspace/media-converter run build
 # ─── Stage 2: Production ──────────────────────────────────────────────────────
 FROM node:20-alpine
 
-RUN apk add --no-cache ffmpeg python3 py3-pip build-base
+# deno: JavaScript runtime used by yt-dlp to solve YouTube challenges
+RUN apk add --no-cache ffmpeg python3 py3-pip deno
 RUN pip3 install --break-system-packages yt-dlp
 
-# Install pnpm
-RUN npm install -g pnpm
+# Install pnpm (same version as the project)
+RUN npm install -g pnpm@9.15.9
 
 WORKDIR /app
 
@@ -48,6 +51,8 @@ COPY --from=builder /app/artifacts/api-server/package.json ./artifacts/api-serve
 COPY --from=builder /app/artifacts/media-converter/dist ./artifacts/media-converter/dist
 
 # Copy libs
+COPY --from=builder /app/lib/env-config/dist ./lib/env-config/dist
+COPY --from=builder /app/lib/env-config/package.json ./lib/env-config/package.json
 COPY --from=builder /app/lib/api-zod/dist ./lib/api-zod/dist
 COPY --from=builder /app/lib/api-zod/package.json ./lib/api-zod/package.json
 COPY --from=builder /app/lib/api-client-react/dist ./lib/api-client-react/dist

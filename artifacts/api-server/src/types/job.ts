@@ -4,7 +4,6 @@ export type JobStatus = "queued" | "processing" | "completed" | "failed";
 
 export interface Job {
   id: string;
-  userId?: string;          // Utilisateur propriétaire du job
   status: JobStatus;
   url?: string;
   format: string;

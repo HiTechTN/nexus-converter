@@ -1,4 +1,4 @@
-# ════════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════════
 # NEXUS CONVERTER — Multi-Platform Release Pipeline
 #
 # Build et publie tous les artifacts :
@@ -8,7 +8,7 @@
 #   - 🖥️ Desktop macOS (.dmg, .zip)
 #   - 📱 Android (.apk, .aab)
 #   - 📱 iOS (.ipa)
-# ════════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════════
 
 name: Release
 
@@ -27,7 +27,7 @@ on:
 
 env:
   NODE_VERSION: "22"
-  PNPM_VERSION: "10"
+  PNPM_VERSION: "9"
   REGISTRY: ghcr.io
 
 # ─── Concurrency ─────────────────────────────────────────────────────────────
@@ -60,16 +60,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
 
-      - name: Install system dependencies (build tools for better-sqlite3)
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y build-essential python3
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile=false
 
       - name: Build shared libraries
         run: |
+          pnpm --filter @workspace/env-config run build
           pnpm --filter @workspace/api-zod run build
           pnpm --filter @workspace/api-client-react run build
           pnpm --filter @workspace/api-server run build
@@ -131,7 +127,6 @@ jobs:
     name: "🖥️ Desktop Linux"
     needs: [build-web]
     runs-on: ubuntu-latest
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -149,7 +144,6 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y \
-            build-essential python3 \
             dpkg-dev fakeroot rpm \
             libx11-dev libxext-dev libxrender-dev \
             libgles2-mesa-dev libegl1-mesa-dev \
@@ -208,7 +202,6 @@ jobs:
     name: "🖥️ Desktop Windows"
     needs: [build-web]
     runs-on: windows-latest
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -268,7 +261,6 @@ jobs:
     name: "🖥️ Desktop macOS"
     needs: [build-web]
     runs-on: macos-latest
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -335,7 +327,6 @@ jobs:
     name: "📱 Android APK/AAB"
     needs: [build-web]
     runs-on: ubuntu-latest
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -358,16 +349,6 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install system dependencies (build tools for better-sqlite3)
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y build-essential python3
-
-      - name: Install Android NDK
-        run: |
-          sdkmanager --install "ndk;27.0.12077973" || true
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> $GITHUB_ENV
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile=false
 
@@ -377,33 +358,10 @@ jobs:
           name: web-build
           path: artifacts/media-converter/dist/
 
-      - name: Download api-server build
-        uses: actions/download-artifact@v4
-        with:
-          name: api-server-build
-          path: artifacts/api-server/dist/
-
-      - name: Build workspace dependencies
-        run: pnpm --filter @workspace/api-zod run build
-
-      - name: Bundle API server for mobile
-        run: |
-          cd artifacts/nexus-mobile
-          bash bundle-api-server.sh
-
-      - name: Add Capacitor Android
+      - name: Add & Sync Capacitor Android
         run: |
           cd artifacts/nexus-mobile
           [ -d android ] || npx cap add android
-
-      - name: Setup Node.js Mobile integration
-        run: |
-          cd artifacts/nexus-mobile
-          bash setup-android.sh
-
-      - name: Sync Capacitor Android
-        run: |
-          cd artifacts/nexus-mobile
           npx cap sync android
 
       - name: Build Android APK (debug)
@@ -439,13 +397,12 @@ jobs:
           retention-days: 3
 
   # ──────────────────────────────────────────────────────────────────────────
-  # 6. BUILD iOS (.ipa) — macOS runner uniquement
+  # 5. BUILD iOS (.ipa) — macOS runner uniquement
   # ──────────────────────────────────────────────────────────────────────────
   mobile-ios:
     name: "📱 iOS IPA"
     needs: [build-web]
     runs-on: macos-latest
-    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
@@ -468,15 +425,10 @@ jobs:
           name: web-build
           path: artifacts/media-converter/dist/
 
-      - name: Install CocoaPods
-        run: sudo gem install cocoapods
-
       - name: Add & Sync Capacitor iOS
         run: |
           cd artifacts/nexus-mobile
-          if [ ! -d ios ]; then
-            npx cap add ios
-          fi
+          [ -d ios/App/App.xcodeproj ] || npx cap add ios
           npx cap sync ios
 
       - name: Build iOS (debug)
@@ -523,13 +475,13 @@ jobs:
           retention-days: 3
 
   # ──────────────────────────────────────────────────────────────────────────
-  # 7. DOCKER IMAGE (ghcr.io)
+  # 6. DOCKER IMAGE (ghcr.io)
   # ──────────────────────────────────────────────────────────────────────────
   docker-image:
     name: "🐳 Docker Image (ghcr.io)"
+    if: ${{ always() && needs.build-web.result == 'success' }}
     needs: [build-web]
     runs-on: ubuntu-latest
-    continue-on-error: true
     permissions:
       contents: read
       packages: write
@@ -575,12 +527,12 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ──────────────────────────────────────────────────────────────────────────
-  # 8. CREATE GITHUB RELEASE
+  # 7. CREATE GITHUB RELEASE
   # ──────────────────────────────────────────────────────────────────────────
   create-release:
     name: "🏷️ Create GitHub Release"
-    if: always()
-    needs: [build-web]
+    if: ${{ always() && needs.build-web.result == 'success' }}
+    needs: [build-web, desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios, docker-image]
     runs-on: ubuntu-latest
     permissions:
       contents: write

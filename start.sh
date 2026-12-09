@@ -51,28 +51,9 @@ fi
 
 # ─── Chargement / détection des ports ────────────────────────────────────────
 
-API_PORT=""
-FRONTEND_PORT=""
-
-if [[ -f ".env" ]]; then
-  # shellcheck disable=SC1091
-  source ".env"
-  API_PORT="${PORT:-}"
-  FRONTEND_PORT="${FRONTEND_PORT:-}"
-fi
-
-API_PORT="${PORT:-$API_PORT}"
-FRONTEND_PORT="${FRONTEND_PORT:-$FRONTEND_PORT}"
-
-if [[ -z "$API_PORT" ]]; then
-  API_PORT=$(find_available_port 3000 3100)
-fi
-if [[ -z "$FRONTEND_PORT" ]]; then
-  FRONTEND_PORT=$(find_available_port "$((API_PORT + 1))" "$((API_PORT + 100))")
-fi
-
-export PORT="$API_PORT"
-export FRONTEND_PORT="$FRONTEND_PORT"
+pick_ports
+API_PORT="$PORT"
+FRONTEND_PORT="$FRONTEND_PORT"
 
 # ─── Build des libs si nécessaire ───────────────────────────────────────────
 
@@ -102,6 +83,12 @@ if ! command -v yt-dlp &>/dev/null; then
   if [[ -n "$PYTHON_CMD" ]]; then
     info "  Essayez: $PYTHON_CMD -m pip install yt-dlp"
   fi
+fi
+
+# Deno résout les défis JavaScript de YouTube (formats complets)
+if ! command -v deno &>/dev/null && [[ ! -x "$HOME/.deno/bin/deno" ]]; then
+  warn "Deno non installé — YouTube peut manquer de formats"
+  info "  Essayez: curl -fsSL https://deno.land/install.sh | sh -s -- -y"
 fi
 
 # ─── Création du dossier tmp ─────────────────────────────────────────────────

@@ -14,7 +14,7 @@ on:
 
 env:
   NODE_VERSION: "22"
-  PNPM_VERSION: "10"
+  PNPM_VERSION: "9"
 
 jobs:
   lint-and-build:
@@ -38,6 +38,7 @@ jobs:
 
       - name: Build shared libraries
         run: |
+          pnpm --filter @workspace/env-config run build
           pnpm --filter @workspace/api-zod run build
           pnpm --filter @workspace/api-client-react run build
 
@@ -53,10 +54,10 @@ jobs:
           npx tsc --noEmit -p tsconfig.electron.json
 
       - name: Run unit tests
-        run: pnpm -r run test 2>/dev/null || true
+        run: pnpm -r run test
 
       - name: Run tests with coverage
-        run: pnpm -r run test:coverage 2>/dev/null || true
+        run: pnpm -r run test:coverage
 
   build-desktop-linux:
     name: "🐧 Desktop Linux Build"
@@ -96,6 +97,7 @@ jobs:
 
       - name: Build
         run: |
+          pnpm --filter @workspace/env-config run build
           pnpm --filter @workspace/api-zod run build
           pnpm --filter @workspace/api-client-react run build
           pnpm --filter @workspace/api-server run build
@@ -140,6 +142,7 @@ jobs:
 
       - name: Build shared libraries
         run: |
+          pnpm --filter @workspace/env-config run build
           pnpm --filter @workspace/api-zod run build
           pnpm --filter @workspace/api-client-react run build
 

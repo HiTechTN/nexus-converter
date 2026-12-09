@@ -66,16 +66,17 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
 
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
-  const handleFetchInfo = useCallback(async () => {
-    if (!url.trim()) return;
+  const handleFetchInfo = useCallback(async (targetUrl?: string) => {
+    const value = (targetUrl ?? url).trim();
+    if (!value) return;
     try {
-      const info = await mediaInfoMutation.mutateAsync({ url: url.trim() });
+      const info = await mediaInfoMutation.mutateAsync({ url: value });
       setMediaInfo({
         title: info.title,
         thumbnail: info.thumbnail,
         duration: info.duration,
       });
-    } catch (err) {
+    } catch {
       setMediaInfo(null);
       toast("Impossible de récupérer les infos du média", "error");
     }
@@ -90,7 +91,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
         quality,
       });
       onJobStart(result.jobId, format);
-    } catch (err) {
+    } catch {
       toast("Échec du démarrage de la conversion", "error");
     }
   }, [url, format, quality, convertMutation, onJobStart, toast]);
@@ -104,7 +105,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
     try {
       const result = await uploadMutation.mutateAsync(formData);
       onJobStart(result.jobId, format);
-    } catch (err) {
+    } catch {
       toast("Échec de l'upload", "error");
     }
   }, [uploadFile, format, quality, uploadMutation, onJobStart, toast]);
@@ -129,14 +130,12 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
     }
   }, []);
 
-  // Auto-fetch on paste
+  // Auto-fetch on paste (use the pasted value, not the old state)
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
-    const pasted = e.clipboardData.getData("text");
-    setTimeout(() => {
-      if (pasted && pasted !== url) {
-        handleFetchInfo();
-      }
-    }, 150);
+    const pasted = e.clipboardData.getData("text").trim();
+    if (pasted && pasted !== url) {
+      handleFetchInfo(pasted);
+    }
   }, [url, handleFetchInfo]);
 
   const formatDuration = (seconds?: number): string => {
@@ -163,7 +162,11 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       >
         <div className="text-center mb-2">
           <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wider mb-2">
-            CONVERSION EN COURS
+            {sseProgress.status === "completed"
+              ? "CONVERSION TERMINÉE"
+              : sseProgress.status === "failed"
+                ? "CONVERSION ÉCHOUÉE"
+                : "CONVERSION EN COURS"}
           </h2>
           <div className="w-24 h-0.5 bg-gradient-to-r from-transparent via-[#e94560] to-transparent mx-auto" />
         </div>
@@ -219,15 +222,9 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   LIRE LE FICHIER
                 </button>
               )}
-              <button
-                onClick={() => {
-                  const a = document.createElement("a");
-                  a.href = downloadUrl;
-                  a.download = sseProgress.fileName || `converted.${currentFormat}`;
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                }}
+              <a
+                href={downloadUrl}
+                download={sseProgress.fileName || `converted.${currentFormat}`}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3
                            bg-[#e94560] text-white font-display text-sm tracking-wider rounded-lg
                            hover:bg-[#d63850] transition-all hover-glow"
@@ -238,7 +235,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
                 TÉLÉCHARGER
-              </button>
+              </a>
             </div>
           </motion.div>
         )}
@@ -373,7 +370,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                                placeholder:text-[#555577] transition-all"
                   />
                   <button
-                    onClick={handleFetchInfo}
+                    onClick={() => handleFetchInfo()}
                     disabled={!url.trim() || mediaInfoMutation.isPending}
                     className="px-4 py-3 bg-[#0f3460] text-white font-display text-xs tracking-wider rounded-lg
                                hover:bg-[#1a4a80] disabled:opacity-50 disabled:cursor-not-allowed transition-all"

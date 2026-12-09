@@ -173,7 +173,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConvertResponse"
         "400":
-          description: Fichier invalide ou trop volumineux
+          description: Fichinvalide ou trop volumineux
           content:
             application/json:
               schema:

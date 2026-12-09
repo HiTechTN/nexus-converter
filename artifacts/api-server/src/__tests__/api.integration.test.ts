@@ -1,14 +1,22 @@
-import { describe, it, expect, vi, beforeAll } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import request from "supertest";
 import type { Readable } from "stream";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
 import app from "../app.js";
 import { createJob, getJob, updateJob } from "../services/job-manager.js";
-import { db } from "../database/db.js";
 
 // ─── Mock external services ─────────────────────────────────────────────────
 
 vi.mock("../services/ytdlp.js", () => ({
   checkYtDlp: vi.fn(() => true),
+  getYtDlpDiagnostics: vi.fn(() => ({
+    version: "2026.12.06",
+    jsRuntime: true,
+    remoteComponents: true,
+    warnings: [],
+  })),
   getMediaInfo: vi.fn(async (url: string) => ({
     title: "Test Video",
     url,
@@ -49,106 +57,25 @@ vi.mock("../services/ffmpeg.js", () => ({
   getFfmpegVersion: vi.fn(() => "ffmpeg version 6.0"),
 }));
 
-// ─── Auth helper ────────────────────────────────────────────────────────────
-
-let authToken: string;
-
-beforeAll(async () => {
-  const email = `e2e-${Date.now()}@example.com`;
-  const password = "password123";
-
-  // Register
-  const regRes = await request(app).post("/api/auth/register").send({ email, password });
-  expect(regRes.status).toBe(201);
-
-  // Login to get token
-  const loginRes = await request(app).post("/api/auth/login").send({ email, password });
-  expect(loginRes.status).toBe(200);
-  authToken = loginRes.body.token;
-  expect(authToken).toBeDefined();
-
-  // Récupérer l'ID utilisateur et passer en admin pour éviter le rate limit dans les tests
-  const meRes = await request(app).get("/api/auth/me").set(authHeaders());
-  expect(meRes.status).toBe(200);
-  const userId = meRes.body.user.id;
-  db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(userId);
-
-  console.log("[TEST] authToken set:", authToken?.substring(0, 40) + "... userId:", userId);
-});
-
-function authHeaders() {
-  return { Authorization: `Bearer ${authToken}` };
-}
+vi.mock("../services/tools-update.js", () => ({
+  isToolsUpdateRunning: vi.fn(() => false),
+  updateTools: vi.fn(async () => [
+    {
+      tool: "yt-dlp",
+      ok: true,
+      message: "yt-dlp 2026.12.06",
+    },
+    {
+      tool: "deno",
+      ok: false,
+      message: "Deno n'est pas installé.",
+    },
+  ]),
+}));
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe("API Routes (E2E)", () => {
-  // ─── Auth ─────────────────────────────────────────────────────────────────
-
-  describe("POST /api/auth/register", () => {
-    it("creates a new user", async () => {
-      const res = await request(app).post("/api/auth/register").send({
-        email: `newuser-${Date.now()}@example.com`,
-        password: "password123",
-      });
-
-      expect(res.status).toBe(201);
-      expect(res.body.token).toBeDefined();
-      expect(res.body.user.email).toContain("@example.com");
-    });
-
-    it("rejects duplicate email", async () => {
-      const dupEmail = `dup-${Date.now()}@example.com`;
-      const res = await request(app).post("/api/auth/register").send({
-        email: dupEmail,
-        password: "password123",
-      });
-      expect(res.status).toBe(201);
-
-      const res2 = await request(app).post("/api/auth/register").send({
-        email: dupEmail,
-        password: "password123",
-      });
-      expect(res2.status).toBe(409);
-    });
-  });
-
-  describe("POST /api/auth/login", () => {
-    it("logs in an existing user", async () => {
-      const res = await request(app).post("/api/auth/login").send({
-        email: "login-test@example.com",
-        password: "password123",
-      });
-      // May fail if user doesn't exist, that's OK for this test
-      expect([200, 401]).toContain(res.status);
-    });
-
-    it("rejects wrong password", async () => {
-      const res = await request(app).post("/api/auth/login").send({
-        email: "login-test@example.com",
-        password: "wrongpassword",
-      });
-      expect(res.status).toBe(401);
-    });
-  });
-
-  describe("GET /api/auth/me", () => {
-    it("returns user profile with token", async () => {
-      const res = await request(app)
-        .get("/api/auth/me")
-        .set(authHeaders());
-
-      expect(res.status).toBe(200);
-      expect(res.body.user.email).toBeDefined();
-    });
-
-    it("returns 401 without token", async () => {
-      const res = await request(app).get("/api/auth/me");
-
-      expect(res.status).toBe(401);
-    });
-  });
-
   // ─── Health ───────────────────────────────────────────────────────────────
 
   describe("GET /api/healthz", () => {
@@ -166,15 +93,86 @@ describe("API Routes (E2E)", () => {
       expect(res.body.uptime).toBeGreaterThan(0);
       expect(res.body.timestamp).toBeDefined();
     });
+
+    it("reports the yt-dlp version and the Deno runtime", async () => {
+      const res = await request(app).get("/api/healthz");
+
+      expect(res.body.youtube).toEqual({
+        version: "2026.12.06",
+        jsRuntime: true,
+        remoteComponents: true,
+        warnings: [],
+      });
+    });
+
+    it("marks the server degraded and lists the reason when Deno is missing", async () => {
+      const { getYtDlpDiagnostics } = await import("../services/ytdlp.js");
+      vi.mocked(getYtDlpDiagnostics).mockReturnValueOnce({
+        version: "2026.12.06",
+        jsRuntime: false,
+        remoteComponents: true,
+        warnings: [
+          {
+            code: "deno-missing",
+            message: "Deno manque : YouTube donne moins de formats.",
+            command: "curl -fsSL https://deno.land/install.sh | sh -s -- -y",
+          },
+        ],
+      });
+
+      const res = await request(app).get("/api/healthz");
+
+      expect(res.body.status).toBe("degraded");
+      expect(res.body.youtube.warnings).toHaveLength(1);
+      expect(res.body.youtube.warnings[0].code).toBe("deno-missing");
+    });
+
+    it("shows a missing Deno runtime in the health payload", async () => {
+      const { getYtDlpDiagnostics } = await import("../services/ytdlp.js");
+      vi.mocked(getYtDlpDiagnostics).mockReturnValueOnce({
+        version: "2026.12.06",
+        jsRuntime: false,
+        remoteComponents: true,
+        warnings: [],
+      });
+
+      const res = await request(app).get("/api/healthz");
+
+      expect(res.body.youtube.jsRuntime).toBe(false);
+    });
   });
 
-  // ─── Media Info (auth requise) ────────────────────────────────────────────
+  // ─── Tool updates ─────────────────────────────────────────────────────────
+
+  describe("POST /api/tools/update", () => {
+    it("returns one result per tool and the new diagnostics", async () => {
+      const res = await request(app).post("/api/tools/update");
+
+      expect(res.status).toBe(200);
+      expect(res.body.results).toHaveLength(2);
+      expect(res.body.results[0]).toMatchObject({ tool: "yt-dlp", ok: true });
+      expect(res.body.youtube.version).toBe("2026.12.06");
+    });
+
+    it("refuses a second update while one is running", async () => {
+      const { isToolsUpdateRunning } = await import(
+        "../services/tools-update.js"
+      );
+      vi.mocked(isToolsUpdateRunning).mockReturnValueOnce(true);
+
+      const res = await request(app).post("/api/tools/update");
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBeDefined();
+    });
+  });
+
+  // ─── Media Info ───────────────────────────────────────────────────────────
 
   describe("POST /api/media/info", () => {
     it("returns media info for a valid URL", async () => {
       const res = await request(app)
         .post("/api/media/info")
-        .set(authHeaders())
         .send({ url: "https://www.youtube.com/watch?v=test123" });
 
       expect(res.status).toBe(200);
@@ -184,19 +182,19 @@ describe("API Routes (E2E)", () => {
       expect(res.body.formats[0].format_id).toBe("137");
     });
 
-    it("returns 401 without token", async () => {
-      const res = await request(app)
-        .post("/api/media/info")
-        .send({ url: "https://www.youtube.com/watch?v=test123" });
-
-      expect(res.status).toBe(401);
-    });
-
     it("returns 400 for missing URL", async () => {
       const res = await request(app)
         .post("/api/media/info")
-        .set(authHeaders())
         .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBeDefined();
+    });
+
+    it("returns 400 for invalid URL format", async () => {
+      const res = await request(app)
+        .post("/api/media/info")
+        .send({ url: "not-a-url" });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBeDefined();
@@ -209,7 +207,6 @@ describe("API Routes (E2E)", () => {
     it("starts a conversion job and returns 201", async () => {
       const res = await request(app)
         .post("/api/media/convert")
-        .set(authHeaders())
         .send({
           url: "https://www.youtube.com/watch?v=test123",
           format: "mp4",
@@ -222,20 +219,9 @@ describe("API Routes (E2E)", () => {
       expect(res.body.message).toBeDefined();
     });
 
-    it("returns 401 without token", async () => {
-      const res = await request(app).post("/api/media/convert").send({
-        url: "https://www.youtube.com/watch?v=test123",
-        format: "mp4",
-        quality: "best",
-      });
-
-      expect(res.status).toBe(401);
-    });
-
     it("returns 400 for missing required fields", async () => {
       const res = await request(app)
         .post("/api/media/convert")
-        .set(authHeaders())
         .send({ url: "https://example.com" });
 
       expect(res.status).toBe(400);
@@ -245,7 +231,6 @@ describe("API Routes (E2E)", () => {
     it("returns 400 for invalid format", async () => {
       const res = await request(app)
         .post("/api/media/convert")
-        .set(authHeaders())
         .send({
           url: "https://www.youtube.com/watch?v=test123",
           format: "avi",
@@ -260,15 +245,9 @@ describe("API Routes (E2E)", () => {
   // ─── SSE Progress ─────────────────────────────────────────────────────────
 
   describe("GET /api/media/progress/:jobId", () => {
-    it("returns 401 without token", async () => {
-      const res = await request(app).get("/api/media/progress/non-existent-id");
-      expect(res.status).toBe(401);
-    });
-
     it("returns 404 for non-existent job", async () => {
       const res = await request(app)
-        .get("/api/media/progress/non-existent-id")
-        .set(authHeaders());
+        .get("/api/media/progress/non-existent-id");
 
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Job non trouvé");
@@ -279,7 +258,6 @@ describe("API Routes (E2E)", () => {
 
       const res = await request(app)
         .get(`/api/media/progress/${job.id}`)
-        .set(authHeaders())
         .buffer(false)
         .parse((res, callback) => {
           const stream = res as unknown as Readable;
@@ -306,7 +284,6 @@ describe("API Routes (E2E)", () => {
 
       const res = await request(app)
         .get(`/api/media/progress/${job.id}`)
-        .set(authHeaders())
         .buffer(false)
         .parse((res, callback) => {
           const stream = res as unknown as Readable;
@@ -326,15 +303,9 @@ describe("API Routes (E2E)", () => {
   // ─── Download ─────────────────────────────────────────────────────────────
 
   describe("GET /api/media/download/:jobId", () => {
-    it("returns 401 without token", async () => {
-      const res = await request(app).get("/api/media/download/non-existent-id");
-      expect(res.status).toBe(401);
-    });
-
     it("returns 404 for non-existent job", async () => {
       const res = await request(app)
-        .get("/api/media/download/non-existent-id")
-        .set(authHeaders());
+        .get("/api/media/download/non-existent-id");
 
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Job non trouvé");
@@ -344,8 +315,7 @@ describe("API Routes (E2E)", () => {
       const job = createJob("mp4", "best", "https://example.com");
 
       const res = await request(app)
-        .get(`/api/media/download/${job.id}`)
-        .set(authHeaders());
+        .get(`/api/media/download/${job.id}`);
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("Conversion pas encore terminée");
@@ -361,19 +331,60 @@ describe("API Routes (E2E)", () => {
       });
 
       const res = await request(app)
-        .get(`/api/media/download/${job.id}`)
-        .set(authHeaders());
+        .get(`/api/media/download/${job.id}`);
 
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Fichier non trouvé");
     });
+
+    it("serves the same completed job twice and keeps the file", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "nexus-download-"));
+      const filePath = join(dir, "output.mp4");
+      const content = Buffer.alloc(2048, 7);
+      writeFileSync(filePath, content);
+
+      const job = createJob("mp4", "best", "https://example.com");
+      updateJob(job.id, {
+        status: "completed",
+        progress: 100,
+        fileName: "output.mp4",
+        filePath,
+        fileSize: content.length,
+      });
+
+      const readBinary = (res: any, callback: any) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => callback(null, Buffer.concat(chunks)));
+      };
+
+      const first = await request(app)
+        .get(`/api/media/download/${job.id}`)
+        .buffer(true)
+        .parse(readBinary);
+      const second = await request(app)
+        .get(`/api/media/download/${job.id}`)
+        .buffer(true)
+        .parse(readBinary);
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(first.headers["content-disposition"]).toContain("output.mp4");
+      expect(first.body.length).toBe(content.length);
+      expect(second.body.length).toBe(content.length);
+      expect(Buffer.compare(second.body, content)).toBe(0);
+      expect(existsSync(filePath)).toBe(true);
+
+      rmSync(dir, { recursive: true, force: true });
+    });
   });
 
-  // ─── Unknown routes ──────────────────────────────────────────────────────
+  // ─── 404 Handler ──────────────────────────────────────────────────────────
 
   describe("Unknown routes", () => {
     it("returns 404 for unknown routes", async () => {
-      const res = await request(app).get("/api/nonexistent");
+      const res = await request(app)
+        .get("/api/nonexistent");
 
       expect(res.status).toBe(404);
       expect(res.body.error).toBe("Route non trouvée");
@@ -383,15 +394,9 @@ describe("API Routes (E2E)", () => {
   // ─── Upload ───────────────────────────────────────────────────────────────
 
   describe("POST /api/media/upload", () => {
-    it("returns 401 without token", async () => {
-      const res = await request(app).post("/api/media/upload");
-      expect(res.status).toBe(401);
-    });
-
     it("returns 400 when no file is provided", async () => {
       const res = await request(app)
-        .post("/api/media/upload")
-        .set(authHeaders());
+        .post("/api/media/upload");
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("Aucun fichier fourni");

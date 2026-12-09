@@ -56,16 +56,23 @@ export default function MediaPlayer({
       else if (mimeType.startsWith("audio/")) setMediaType("audio");
       else setMediaType("unknown");
     } else {
-      // Détection par extension
-      const ext = src.split(".").pop()?.toLowerCase() || "";
+      // Détection par extension. The src is a download URL without extension,
+      // so fall back to the file name.
       const videoExts = ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ogv"];
       const audioExts = ["mp3", "wav", "ogg", "aac", "flac", "m4a", "opus"];
+      const extensionOf = (value?: string): string =>
+        value?.split(".").pop()?.toLowerCase() || "";
 
-      if (videoExts.includes(ext)) setMediaType("video");
-      else if (audioExts.includes(ext)) setMediaType("audio");
+      const srcExt = extensionOf(src);
+      const nameExt = extensionOf(fileName);
+
+      if (videoExts.includes(srcExt)) setMediaType("video");
+      else if (audioExts.includes(srcExt)) setMediaType("audio");
+      else if (videoExts.includes(nameExt)) setMediaType("video");
+      else if (audioExts.includes(nameExt)) setMediaType("audio");
       else setMediaType("video"); // Vidéo par défaut
     }
-  }, [src, mimeType]);
+  }, [src, fileName, mimeType]);
 
   // ─── Contrôles ────────────────────────────────────────────────────────────
 

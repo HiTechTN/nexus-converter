@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
 import Home from "./pages/Home";
 import GamingUI from "./components/GamingUI";
+import ToolHealthBanner from "./components/ToolHealthBanner";
 
 export default function App() {
   const [jobId, setJobId] = useState<string | null>(null);
@@ -50,6 +51,7 @@ export default function App() {
 
           {/* Main Content */}
           <main className="container mx-auto px-4 py-8 max-w-5xl">
+            <ToolHealthBanner />
             <AnimatePresence mode="wait">
               <Home
                 key={jobId || "home"}
@@ -68,7 +70,7 @@ export default function App() {
             <div className="container mx-auto px-4 text-center">
               <p className="text-[#8888aa] text-sm font-body">
                 <span className="font-display text-[#e94560] text-xs">NEXUS</span>{" "}
-                CONVERTER v1.0 &mdash; Propulsé par yt-dlp &amp; FFmpeg
+                CONVERTER v1.2 &mdash; Propulsé par yt-dlp &amp; FFmpeg
               </p>
               <p className="text-[#555577] text-[10px] font-body mt-1">
                 <kbd className="px-1 bg-[#1a1a2e] rounded">N</kbd> Nouvelle conversion

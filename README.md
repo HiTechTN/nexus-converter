@@ -40,6 +40,7 @@ docker compose up --build -d
 ```
 
 > 👉 **http://localhost:3000** (Docker) ou **http://localhost:5173** (dev)
+> `pnpm dev` lit `.env` et choisit des ports libres si ceux-ci sont occupés : les ports utilisés sont affichés au démarrage.
 
 ---
 
@@ -148,8 +149,46 @@ cp .env.example .env
 | Node.js | ≥ 18 | [nodejs.org](https://nodejs.org) |
 | pnpm | ≥ 8 | `npm install -g pnpm` |
 | FFmpeg | Toute | [ffmpeg.org](https://ffmpeg.org) |
-| yt-dlp | Toute | `pip install yt-dlp` |
+| yt-dlp | Récente | `pip install -U yt-dlp` |
+| Deno | ≥ 2 | `curl -fsSL https://deno.land/install.sh \| sh` |
 | Python 3 | ≥ 3.8 | [python.org](https://python.org) |
+
+### Deno et YouTube
+
+YouTube demande un défi JavaScript avant de donner certains formats.
+yt-dlp le résout avec Deno. Sans Deno, le téléchargement peut marcher, mais
+avec moins de formats et une qualité plus basse.
+
+```bash
+# 1. Installer Deno (dans ~/.deno/bin, sans sudo)
+curl -fsSL https://deno.land/install.sh | sh -s -- -y
+
+# 2. Mettre à jour yt-dlp (version récente = YouTube fonctionne)
+python3 -m pip install --user --break-system-packages --upgrade yt-dlp
+
+# 3. Vérifier : la ligne doit afficher "JS runtimes: deno-..."
+yt-dlp -v --simulate "https://www.youtube.com/watch?v=jNQXAC9IVRw" 2>&1 | grep "JS runtimes"
+```
+
+L'API ajoute `~/.deno/bin` au PATH de yt-dlp et passe
+`--remote-components ejs:github`, donc aucune variable à régler.
+Cette option existe depuis yt-dlp 2025.11.12 : avec une version plus ancienne,
+l'API la retire pour éviter une erreur, et le mode URL continue de marcher.
+
+### Avertissements dans l'interface
+
+Quand Deno manque ou quand yt-dlp est ancien, l'application affiche un
+bandeau en haut de la page. Le bandeau donne la raison (moins de formats
+YouTube) et la commande à lancer.
+
+Le bouton **METTRE À JOUR LES OUTILS** lance la mise à jour sans quitter la
+page. Il appelle `POST /api/tools/update`, qui met à jour yt-dlp (pip) puis
+Deno (`deno upgrade`). FFmpeg reste géré par le système.
+
+`GET /api/healthz` renvoie le même diagnostic dans `youtube.warnings`, et le
+statut passe à `degraded` tant qu'un avertissement existe.
+Si `JS runtimes: none` reste affiché, vérifier que `~/.deno/bin/deno` existe.
+L'image Docker installe déjà Deno et un yt-dlp récent : rien à faire dans le conteneur.
 
 ---
 

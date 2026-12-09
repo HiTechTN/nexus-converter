@@ -25,6 +25,22 @@ export const HealthResponseSchema = z.object({
       tmp_dir: z.boolean().optional(),
     })
     .optional(),
+  youtube: z
+    .object({
+      version: z.string().nullable(),
+      jsRuntime: z.boolean(),
+      remoteComponents: z.boolean(),
+      warnings: z
+        .array(
+          z.object({
+            code: z.string(),
+            message: z.string(),
+            command: z.string().optional(),
+          })
+        )
+        .optional(),
+    })
+    .optional(),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 

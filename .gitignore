@@ -6,7 +6,6 @@ dist/
 
 # Temporary files
 tmp/
-data/
 *.mp4
 *.mkv
 *.mp3
@@ -25,15 +24,12 @@ Thumbs.db
 # Build artifacts
 *.tsbuildinfo
 
-# Android mobile
-artifacts/nexus-mobile/android/
-
-# Node.js mobile bundle (generated)
-artifacts/nexus-mobile/nodejs-project/
-
 # Generated icons (media-converter)
 artifacts/media-converter/public/apple-touch-icon.png
 artifacts/media-converter/public/icons/
+
+# Deno installer leftovers
+deno.lock
 
 # Logs
 *.log
@@ -41,3 +37,7 @@ npm-debug.log*
 
 # Test coverage
 coverage/
+
+# Local release artifacts
+release/
+artifacts/nexus-desktop/release/

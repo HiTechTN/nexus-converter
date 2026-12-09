@@ -10,15 +10,7 @@ import type {
 
 // ─── API Base ────────────────────────────────────────────────────────────────
 
-function isCapacitor(): boolean {
-  return typeof (window as any).Capacitor !== "undefined" &&
-    (window as any).Capacitor.isNativePlatform();
-}
-
 function getBaseUrl(): string {
-  if (isCapacitor()) {
-    return "http://127.0.0.1:3000";
-  }
   if (typeof window !== "undefined") {
     return window.location.origin;
   }
@@ -57,6 +49,31 @@ export function useHealthCheck(
     queryKey: ["health"],
     queryFn: () => apiFetch<HealthResponse>("/api/healthz"),
     refetchInterval: 30_000,
+    ...options,
+  });
+}
+
+// ─── Tool updates ────────────────────────────────────────────────────────────
+
+export interface ToolUpdateResult {
+  tool: string;
+  ok: boolean;
+  message: string;
+  output?: string;
+}
+
+export interface ToolsUpdateResponse {
+  results: ToolUpdateResult[];
+  youtube: HealthResponse["youtube"];
+}
+
+/** Update yt-dlp and Deno from the UI button. */
+export function useUpdateTools(
+  options?: Omit<UseMutationOptions<ToolsUpdateResponse, Error, void>, "mutationFn">
+) {
+  return useMutation<ToolsUpdateResponse, Error, void>({
+    mutationFn: () =>
+      apiFetch<ToolsUpdateResponse>("/api/tools/update", { method: "POST" }),
     ...options,
   });
 }

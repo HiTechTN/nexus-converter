@@ -1,57 +1,47 @@
 import express from "express";
 import cors from "cors";
+import { existsSync } from "fs";
+import { dirname, resolve } from "path";
+import { fileURLToPath } from "url";
 import healthRouter from "./routes/health.js";
 import mediaRouter from "./routes/media.js";
-import authRouter from "./routes/auth.js";
-import userRouter from "./routes/user.js";
-import adminRouter from "./routes/admin.js";
-import { initDatabase } from "./database/db.js";
-import { authMiddleware } from "./middleware/auth.js";
-import { rateLimitMiddleware } from "./middleware/rate-limit.js";
-import { adminMiddleware } from "./middleware/admin.js";
+import toolsRouter from "./routes/tools.js";
 
 const app = express();
 
-// ─── Database ────────────────────────────────────────────────────────────────
-
-initDatabase();
+// Frontend build served by the API (Docker / production mode).
+// The path follows this file, so it works from src/ and from dist/.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FRONTEND_DIST =
+  process.env.FRONTEND_DIST ?? resolve(HERE, "../../media-converter/dist");
+const frontendIndex = resolve(FRONTEND_DIST, "index.html");
+const hasFrontend = existsSync(frontendIndex);
 
 // ─── Middleware ──────────────────────────────────────────────────────────────
 
-const allowedOrigins = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(",")
-  : ["http://localhost:5173", "http://localhost:3000"];
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
-    credentials: true,
-  })
-);
+app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 
-// ─── Routes publiques (Health + Auth) ───────────────────────────────────────
+// ─── Routes ─────────────────────────────────────────────────────────────────
 
 app.use(healthRouter);
-app.use("/api/auth", authRouter);
+app.use(mediaRouter);
+app.use(toolsRouter);
 
-// ─── Routes protégées (Auth requise) ────────────────────────────────────────
+// ─── Static frontend (SPA) ──────────────────────────────────────────────────
 
-app.use("/api/user", authMiddleware, userRouter);
+if (hasFrontend) {
+  app.use(express.static(FRONTEND_DIST));
 
-// ─── Routes Admin (Auth + Admin) ────────────────────────────────────────────
-
-app.use("/api/admin", authMiddleware, adminMiddleware, adminRouter);
-
-// ─── Routes Media (Auth + Rate limit 5/jour pour gratuit) ───────────────────
-
-app.use("/api/media", authMiddleware, rateLimitMiddleware, mediaRouter);
+  // Any other GET outside /api returns index.html
+  app.use((req, res, next) => {
+    const isApi = req.path === "/api" || req.path.startsWith("/api/");
+    if (req.method !== "GET" || isApi) {
+      return next();
+    }
+    return res.sendFile(frontendIndex);
+  });
+}
 
 // ─── 404 Handler ─────────────────────────────────────────────────────────────
 

@@ -1,7 +1,12 @@
 import { Router, type Request, type Response } from "express";
-import { checkYtDlp } from "../services/ytdlp.js";
+import { checkYtDlp, getYtDlpDiagnostics } from "../services/ytdlp.js";
 import { checkFfmpeg, getFfmpegVersion } from "../services/ffmpeg.js";
-import { existsSync, mkdirSync } from "fs";
+import { existsSync, mkdirSync, readFileSync } from "fs";
+
+// dist/routes/health.js and src/routes/health.ts both sit two levels below the package.
+const pkg = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8")
+) as { version?: string };
 
 const router = Router();
 
@@ -20,18 +25,22 @@ router.get("/api/healthz", (_req: Request, res: Response) => {
   }
   const tmpDirOk = existsSync(tmpDir);
 
-  const allOk = ytDlpOk && ffmpegOk && tmpDirOk;
+  const youtube = getYtDlpDiagnostics();
+  const allOk =
+    ytDlpOk && ffmpegOk && tmpDirOk && (youtube.warnings?.length ?? 0) === 0;
 
   res.json({
     status: allOk ? "ok" : "degraded",
     timestamp: new Date().toISOString(),
-    version: "1.0.0",
+    version: pkg.version ?? "unknown",
     uptime: process.uptime(),
     checks: {
       "yt-dlp": ytDlpOk,
       ffmpeg: ffmpegOk,
       tmp_dir: tmpDirOk,
     },
+    // Why YouTube may offer fewer formats
+    youtube,
   });
 });
 

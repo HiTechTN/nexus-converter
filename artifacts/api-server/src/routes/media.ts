@@ -1,15 +1,15 @@
-import { Router, type Request, type Response, type NextFunction } from "express";
+import { Router, type Request, type Response } from "express";
 import multer from "multer";
 import { existsSync, mkdirSync, createReadStream, unlinkSync } from "fs";
 import { stat } from "fs/promises";
 import { join } from "path";
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import { v4 as uuid } from "uuid";
 
 import {
   getMediaInfo,
   convertMedia,
-  checkYtDlp,
+  cleanToolError,
 } from "../services/ytdlp.js";
 import {
   createJob,
@@ -17,12 +17,9 @@ import {
   updateJob,
   addSSEClient,
   removeSSEClient,
-  removeJob,
   sendSSEEvent,
 } from "../services/job-manager.js";
 import { ConvertRequestSchema, MediaInfoRequestSchema } from "@workspace/api-zod";
-import { db, nowISO } from "../database/db.js";
-import { AuthRequest } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -50,7 +47,7 @@ const upload = multer({
 
 // ─── GET /api/media/info ─────────────────────────────────────────────────────
 
-router.post("/info", async (req: Request, res: Response) => {
+router.post("/api/media/info", async (req: Request, res: Response) => {
   try {
     const parsed = MediaInfoRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -70,7 +67,7 @@ router.post("/info", async (req: Request, res: Response) => {
 
 // ─── POST /api/media/convert ────────────────────────────────────────────────
 
-router.post("/convert", async (req: Request, res: Response) => {
+router.post("/api/media/convert", async (req: Request, res: Response) => {
   try {
     const parsed = ConvertRequestSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -81,22 +78,12 @@ router.post("/convert", async (req: Request, res: Response) => {
     }
 
     const { url, format, quality } = parsed.data;
-    const authReq = req as AuthRequest;
-    const job = createJob(format, quality, url, authReq.user?.id);
-
-    // Record download entry (pending)
-    if (authReq.user?.id) {
-      db.prepare(
-        "INSERT INTO downloads (id, user_id, url, format, quality, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      ).run(job.id, authReq.user.id, url, format, quality, "queued", nowISO());
-    }
+    const job = createJob(format, quality, url);
 
     // Start conversion in background (don't await)
-    processConversion(job.id, url, format, quality, authReq.user?.id).catch(
-      (err) => {
-        console.error(`Job ${job.id} failed:`, err);
-      }
-    );
+    processConversion(job.id, url, format, quality).catch((err) => {
+      console.error(`Job ${job.id} failed:`, err);
+    });
 
     return res.status(201).json({
       jobId: job.id,
@@ -111,8 +98,8 @@ router.post("/convert", async (req: Request, res: Response) => {
 
 // ─── GET /api/media/progress/:jobId (SSE) ───────────────────────────────────
 
-router.get("/progress/:jobId", (req: Request, res: Response) => {
-  const { jobId } = req.params as { jobId: string };
+router.get("/api/media/progress/:jobId", (req: Request, res: Response) => {
+  const { jobId } = req.params;
   const job = getJob(jobId);
 
   if (!job) {
@@ -156,8 +143,8 @@ router.get("/progress/:jobId", (req: Request, res: Response) => {
 
 // ─── GET /api/media/download/:jobId ─────────────────────────────────────────
 
-router.get("/download/:jobId", (req: Request, res: Response) => {
-  const { jobId } = req.params as { jobId: string };
+router.get("/api/media/download/:jobId", (req: Request, res: Response) => {
+  const { jobId } = req.params;
   const job = getJob(jobId);
 
   if (!job) {
@@ -179,31 +166,22 @@ router.get("/download/:jobId", (req: Request, res: Response) => {
   res.setHeader("Content-Type", "application/octet-stream");
 
   const stream = createReadStream(job.filePath);
-  stream.pipe(res);
-
-  stream.on("end", () => {
-    // Clean up the temporary file after download
-    if (job.filePath) {
-      try {
-        unlinkSync(job.filePath);
-      } catch {
-        // ignore
-      }
-    }
-    // Remove the job from memory after download completes
-    removeJob(jobId);
-  });
-
   stream.on("error", () => {
-    // Remove the job from memory on stream error too
-    removeJob(jobId);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Erreur de lecture du fichier" });
+    } else {
+      res.end();
+    }
   });
+  stream.pipe(res);
+  // The file stays available until the job is cleaned up by the job manager,
+  // so the user can play it and then download it (or download it twice).
 });
 
 // ─── POST /api/media/upload ─────────────────────────────────────────────────
 
 router.post(
-  "/upload",
+  "/api/media/upload",
   upload.single("file"),
   async (req: Request, res: Response) => {
     try {
@@ -219,36 +197,16 @@ router.post(
         return res.status(400).json({ error: "Format invalide" });
       }
 
-      const authReq = req as AuthRequest;
-      const job = createJob(format, quality, undefined, authReq.user?.id);
+      const job = createJob(format, quality);
       const filePath = req.file.path;
-
-      // Record download entry (pending)
-      if (authReq.user?.id) {
-        db.prepare(
-          "INSERT INTO downloads (id, user_id, url, format, quality, file_name, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ).run(
-          job.id,
-          authReq.user.id,
-          null,
-          format,
-          quality,
-          req.file.originalname,
-          "queued",
-          nowISO()
-        );
-      }
+      updateJob(job.id, { fileName: req.file.originalname });
 
       // Process local file conversion in background
-      processLocalFileConversion(
-        job.id,
-        filePath,
-        format,
-        quality,
-        authReq.user?.id
-      ).catch((err) => {
-        console.error(`Upload job ${job.id} failed:`, err);
-      });
+      processLocalFileConversion(job.id, filePath, format, quality).catch(
+        (err) => {
+          console.error(`Upload job ${job.id} failed:`, err);
+        }
+      );
 
       return res.status(201).json({
         jobId: job.id,
@@ -269,8 +227,7 @@ async function processConversion(
   jobId: string,
   url: string,
   format: string,
-  quality: string,
-  userId?: string
+  quality: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Démarrage de la conversion..." });
@@ -301,23 +258,10 @@ async function processConversion(
       fileSize: stats,
       percent: 100,
     });
-
-    // Record completed download in database
-    if (userId) {
-      db.prepare(
-        "UPDATE downloads SET status = ?, file_name = ?, file_size = ?, completed_at = ? WHERE id = ?"
-      ).run("completed", result.fileName, stats, nowISO(), jobId);
-    }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
     updateJob(jobId, { status: "failed", error: message });
     sendSSEEvent(jobId, "error", { message });
-
-    if (userId) {
-      db.prepare(
-        "UPDATE downloads SET status = ?, completed_at = ? WHERE id = ?"
-      ).run("failed", nowISO(), jobId);
-    }
   }
 }
 
@@ -325,8 +269,7 @@ async function processLocalFileConversion(
   jobId: string,
   filePath: string,
   format: string,
-  quality: string,
-  userId?: string
+  quality: string
 ): Promise<void> {
   updateJob(jobId, { status: "processing" });
   sendSSEEvent(jobId, "info", { message: "Conversion du fichier local..." });
@@ -334,36 +277,34 @@ async function processLocalFileConversion(
   try {
     // For local files, use FFmpeg directly
     const outputPath = join(TMP_DIR, `${jobId}.${format}`);
+    const totalSec = getMediaDuration(filePath);
 
     // Determine ffmpeg arguments based on target format
     const ffmpegArgs = buildFfmpegArgs(filePath, outputPath, format);
+
+    let ffmpegStderr = "";
 
     await new Promise<void>((resolve, reject) => {
       const proc = spawn("ffmpeg", ffmpegArgs, { stdio: ["ignore", "pipe", "pipe"] });
 
       proc.stderr.on("data", (data: Buffer) => {
         const text = data.toString();
+        ffmpegStderr += text;
+        if (ffmpegStderr.length > 20000) {
+          ffmpegStderr = ffmpegStderr.slice(-20000);
+        }
+
         // Parse progress from FFmpeg stderr
-        const timeMatch = text.match(/time=(\d+):(\d+):(\d+\.\d+)/);
-        if (timeMatch) {
-          const totalSec =
-            parseInt(timeMatch[1]) * 3600 +
-            parseInt(timeMatch[2]) * 60 +
-            parseFloat(timeMatch[3]);
-          // We can't know total duration easily, so send incremental updates
-          sendSSEEvent(jobId, "progress", { message: text.slice(0, 100) });
+        const percent = parseFfmpegProgress(text, totalSec);
+        if (percent !== null) {
+          updateJob(jobId, { progress: percent });
+          sendSSEEvent(jobId, "progress", { percent });
         }
       });
 
       proc.on("close", (code) => {
-        // Nettoyer le fichier uploadé (entrée) après la conversion
-        try {
-          unlinkSync(filePath);
-        } catch {
-          // ignore
-        }
         if (code === 0) resolve();
-        else reject(new Error(`FFmpeg exited with code ${code}`));
+        else reject(new Error(cleanToolError(ffmpegStderr, code)));
       });
 
       proc.on("error", (err) => reject(err));
@@ -384,29 +325,70 @@ async function processLocalFileConversion(
       fileSize: stats,
       percent: 100,
     });
-
-    // Record completed download in database
-    if (userId) {
-      db.prepare(
-        "UPDATE downloads SET status = ?, file_name = ?, file_size = ?, completed_at = ? WHERE id = ?"
-      ).run("completed", `converted.${format}`, stats, nowISO(), jobId);
-    }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Erreur inconnue";
-    // Nettoyer le fichier uploadé (entrée) en cas d'échec
-    try {
-      unlinkSync(filePath);
-    } catch {
-      // ignore
-    }
     updateJob(jobId, { status: "failed", error: message });
     sendSSEEvent(jobId, "error", { message });
+  } finally {
+    // The uploaded source file is not needed any more
+    removeFile(filePath);
+  }
+}
 
-    if (userId) {
-      db.prepare(
-        "UPDATE downloads SET status = ?, completed_at = ? WHERE id = ?"
-      ).run("failed", nowISO(), jobId);
-    }
+/**
+ * Read the last FFmpeg timestamp of a stderr chunk and turn it into a percent
+ * of the total duration. One chunk can hold several lines, so the last
+ * timestamp wins. Returns null when there is nothing useful to report.
+ */
+export function parseFfmpegProgress(
+  text: string,
+  totalSec: number
+): number | null {
+  if (!(totalSec > 0)) return null;
+
+  const matches = [...text.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+  if (matches.length === 0) return null;
+
+  const [, hours, minutes, seconds] = matches[matches.length - 1];
+  const currentSec =
+    parseInt(hours, 10) * 3600 +
+    parseInt(minutes, 10) * 60 +
+    parseFloat(seconds);
+
+  return Math.min(99, Math.round((currentSec / totalSec) * 100));
+}
+
+/**
+ * Read the duration of a media file with ffprobe (0 when unknown).
+ */
+function getMediaDuration(filePath: string): number {
+  try {
+    const result = spawnSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        filePath,
+      ],
+      { stdio: "pipe" }
+    );
+    if (result.status !== 0) return 0;
+    const duration = parseFloat(result.stdout.toString().trim());
+    return Number.isFinite(duration) ? duration : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function removeFile(filePath: string): void {
+  try {
+    unlinkSync(filePath);
+  } catch {
+    // already gone
   }
 }
 
@@ -437,22 +419,5 @@ async function getFileSize(filePath: string): Promise<number> {
   const stats = await stat(filePath);
   return stats.size;
 }
-
-// ─── Gestionnaire d'erreurs Multer (taille fichier, etc.) ────────────────────
-
-router.use(
-  (err: any, _req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof multer.MulterError) {
-      if (err.code === "LIMIT_FILE_SIZE") {
-        return res.status(400).json({
-          error: "Fichier trop volumineux",
-          details: `Taille maximale autorisée: ${MAX_FILE_SIZE / (1024 * 1024)} MB`,
-        });
-      }
-      return res.status(400).json({ error: err.message });
-    }
-    next(err);
-  }
-);
 
 export default router;

@@ -212,7 +212,7 @@ function Header({
             </span>
           </span>
           <span className="hidden md:inline">UPTIME: {formatUptime(health?.uptime || 0)}</span>
-          <span className="hidden md:inline">NEXUS v1.0</span>
+          <span className="hidden md:inline">NEXUS v1.2</span>
         </div>
       </div>
 
@@ -245,7 +245,7 @@ function Header({
                 </span>
               </div>
               <div className="flex justify-between border-t border-[#2a2a4a] pt-2 mt-2 text-[10px]">
-                <span>NEXUS v1.0</span>
+                <span>NEXUS v1.2</span>
                 <span>UPTIME: {formatUptime(health?.uptime || 0)}</span>
               </div>
             </div>
