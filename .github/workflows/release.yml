@@ -517,13 +517,7 @@ jobs:
           set -euo pipefail
           VERSION="${{ needs.build-web.outputs.version }}"
           CHECKSUMS="release-assets/SHA256SUMS-${VERSION}.txt"
-          (cd release-assets && find . -type f ! -name "SHA256SUMS-*.txt" -print0 \
-            | sort -z | xargs -0 sha256sum) \
-            | awk '{ n=$2; sub(/.*\//, "", n); print $1 "  " n }' \
-            | sort -k2,2 > /tmp/sums.txt
-          cut -d' ' -f3- /tmp/sums.txt | uniq -d | grep -q . && {
-            echo "::error::Duplicate asset names in release-assets/"; exit 1; }
-          mv /tmp/sums.txt "$CHECKSUMS"
+          python3 scripts/release_checksums.py generate release-assets "$CHECKSUMS"
           cat "$CHECKSUMS"
           test -s "$CHECKSUMS"
 
@@ -553,13 +547,4 @@ jobs:
           mkdir -p /tmp/verify-assets && rm -f /tmp/verify-assets/*
           gh release download "v${VERSION}" --pattern "*" --dir /tmp/verify-assets
           test -n "$(ls -A /tmp/verify-assets)" || { echo "::error::No assets were downloaded"; exit 1; }
-          (cd /tmp/verify-assets && sha256sum *) | sort -k2,2 > /tmp/actual.txt
-          sort -k2,2 "$CHECKSUMS" > /tmp/expected.txt
-          # The checksums file itself is also an uploaded asset. It
-          # has no line for itself, so remove it from the actual set.
-          grep -v "SHA256SUMS-${VERSION}.txt" /tmp/actual.txt > /tmp/actual-filtered.txt
-          if ! diff -u /tmp/expected.txt /tmp/actual-filtered.txt; then
-            echo "::error::Uploaded assets do not match SHA256SUMS-${VERSION}.txt"
-            exit 1
-          fi
-          echo "All uploaded assets match their checksums."
+          python3 scripts/release_checksums.py verify /tmp/verify-assets "$CHECKSUMS"
