@@ -375,14 +375,14 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                       }
                     }}
                     placeholder={t("home.urlPlaceholder")}
-                    className="flex-1 px-4 py-3 bg-[#0a0a1a] border border-[#2a2a4a] rounded-lg text-white font-body text-sm
+                    className="flex-1 min-w-0 px-4 py-3 bg-[#0a0a1a] border border-[#2a2a4a] rounded-lg text-white font-body text-sm
                                focus:outline-none focus:border-[#e94560] focus:shadow-[0_0_10px_rgba(233,69,96,0.2)]
                                placeholder:text-[#555577] transition-all"
                   />
                   <button
                     onClick={() => handleFetchInfo()}
                     disabled={!url.trim() || mediaInfoMutation.isPending}
-                    className="px-4 py-3 bg-[#0f3460] text-white font-display text-xs tracking-wider rounded-lg
+                    className="shrink-0 px-4 py-3 bg-[#0f3460] text-white font-display text-xs tracking-wider rounded-lg
                                hover:bg-[#1a4a80] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     {mediaInfoMutation.isPending ? (
