@@ -265,7 +265,7 @@ const en: Record<string, string> = {
   "home.urlLabel": "Media URL",
   "home.urlPlaceholder": "Paste any link: video page, .mp4/.mp3/.m3u8 file…",
   "home.analysing": "ANALYSING",
-  "home.analyse": "ANALYSE",
+  "home.analyse": "ANALYZE",
   "home.duration": "Duration: {time}",
   "home.noMedia": "No media found on this page. Try the direct file link.",
   "home.format": "Format",
