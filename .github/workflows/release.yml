@@ -488,13 +488,15 @@ jobs:
 
 
           # Mobile Android (APK is the required artifact; AAB is optional)
+          # Flat names only: GitHub asset names are flat, and the
+          # checksum step lists files with os.listdir (no recursion).
+          # A nested android/ folder would be uploaded flattened but
+          # never checksummed.
           if [ -d "release-artifacts/mobile-android" ]; then
-            mkdir -p release-assets/android
-            find release-artifacts/mobile-android -name "*.apk" -exec cp {} release-assets/android/ \;
+            find release-artifacts/mobile-android -name "*.apk" -exec cp {} release-assets/ \;
           fi
           if [ -d "release-artifacts/mobile-android-aab" ]; then
-            mkdir -p release-assets/android
-            find release-artifacts/mobile-android-aab -name "*.aab" -exec cp {} release-assets/android/ \;
+            find release-artifacts/mobile-android-aab -name "*.aab" -exec cp {} release-assets/ \;
           fi
 
 

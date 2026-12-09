@@ -1,6 +1,6 @@
 {
   "name": "@workspace/nexus-desktop",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "NEXUS CONVERTER — Desktop Application (Electron)",
   "author": "HiTechTN <hitechtn@users.noreply.github.com>",
   "homepage": "https://github.com/HiTechTN/nexus-converter",

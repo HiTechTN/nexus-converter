@@ -24,22 +24,33 @@ def sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def collect_files(directory: str) -> dict:
+    """name -> path for every file, recursing into subfolders.
+
+    GitHub flattens subfolders on upload, so the asset name is the
+    base name. Two files with the same base name would collide on
+    GitHub: fail loudly instead.
+    """
+    found = {}
+    for root, _dirs, files in os.walk(directory):
+        for name in files:
+            if name.startswith("SHA256SUMS-"):
+                continue
+            if name in found:
+                print(f"::error::Duplicate asset name: {name}", file=sys.stderr)
+                raise SystemExit(1)
+            found[name] = os.path.join(root, name)
+    return found
+
+
 def generate(directory: str, out_file: str) -> int:
-    names = sorted(
-        name
-        for name in os.listdir(directory)
-        if os.path.isfile(os.path.join(directory, name))
-        and not name.startswith("SHA256SUMS-")
-    )
-    if not names:
+    files = collect_files(directory)
+    if not files:
         print(f"::error::No files to checksum in {directory}", file=sys.stderr)
         return 1
-    if len(names) != len(set(names)):
-        print("::error::Duplicate asset names", file=sys.stderr)
-        return 1
     with open(out_file, "w", encoding="utf-8") as fh:
-        for name in names:
-            fh.write(f"{sha256(os.path.join(directory, name))}  {name}\n")
+        for name in sorted(files):
+            fh.write(f"{sha256(files[name])}  {name}\n")
     return 0
 
 
@@ -63,13 +74,7 @@ def parse_sums(path: str) -> dict:
 
 def verify(directory: str, sums_file: str) -> int:
     expected = parse_sums(sums_file)
-    actual = {}
-    for name in os.listdir(directory):
-        if name.startswith("SHA256SUMS-"):
-            continue
-        full = os.path.join(directory, name)
-        if os.path.isfile(full):
-            actual[name] = sha256(full)
+    actual = {name: sha256(path) for name, path in collect_files(directory).items()}
     problems = []
     for name in sorted(set(expected) | set(actual)):
         if name not in actual:
