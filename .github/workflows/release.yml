@@ -362,11 +362,44 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
+      - name: Build Android release APK (signed)
+        working-directory: artifacts/nexus-mobile/android
+        if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          test -f app/build/outputs/apk/release/app-release.apk
+          ls -lh app/build/outputs/apk/release/app-release.apk
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Verify release APK is signed
+        working-directory: artifacts/nexus-mobile/android
+        if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | grep -i "certificate SHA-256" >/dev/null
+          echo "Release APK signature verified."
+
       - name: Upload Android APK
         uses: actions/upload-artifact@v5
         with:
           name: mobile-android
           path: artifacts/nexus-mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Upload Android release APK
+        if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: mobile-android-release-apk
+          path: artifacts/nexus-mobile/android/app/build/outputs/apk/release/*.apk
           retention-days: 3
           if-no-files-found: error
 
@@ -494,6 +527,9 @@ jobs:
           # never checksummed.
           if [ -d "release-artifacts/mobile-android" ]; then
             find release-artifacts/mobile-android -name "*.apk" -exec cp {} release-assets/ \;
+          fi
+          if [ -d "release-artifacts/mobile-android-release-apk" ]; then
+            find release-artifacts/mobile-android-release-apk -name "*.apk" -exec cp {} release-assets/ \;
           fi
           if [ -d "release-artifacts/mobile-android-aab" ]; then
             find release-artifacts/mobile-android-aab -name "*.aab" -exec cp {} release-assets/ \;
