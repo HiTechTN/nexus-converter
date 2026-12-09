@@ -208,6 +208,22 @@ Par défaut, les conversions restent ouvertes. Avec `REQUIRE_AUTH=true`,
 l'interface demande une session avant la conversion et l'API limite chaque
 compte gratuit à 5 conversions par jour.
 
+### Signature Android (Google Play)
+
+Le job Android signe l'AAB de release avec les quatre secrets GitHub
+suivants. Google Play refuse un AAB non signé. Sans ces secrets, le job
+produit toujours un AAB, mais il affiche un avertissement.
+
+- `ANDROID_KEYSTORE_PATH` : chemin du fichier keystore sur le runner
+- `ANDROID_KEYSTORE_PASSWORD` : mot de passe du keystore
+- `ANDROID_KEY_ALIAS` : nom de la clé dans le keystore
+- `ANDROID_KEY_PASSWORD` : mot de passe de la clé
+
+Le script `artifacts/nexus-mobile/scripts/apply-release-signing.py` ajoute
+la configuration de signature au `build.gradle` généré. Le job vérifie
+ensuite la signature de l'APK release et publie l'APK debug, l'APK release
+signé et l'AAB signé.
+
 ---
 
 ## 📄 Licence

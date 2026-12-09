@@ -50,3 +50,8 @@ artifacts/nexus-desktop/release/
 
 # Generated Capacitor Android project
 artifacts/nexus-mobile/android/
+
+# Android signing keystore (local copies; CI uses GitHub secrets)
+*.jks
+*.keystore
+key.properties

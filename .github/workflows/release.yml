@@ -397,14 +397,49 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           chmod +x android/gradlew
 
+          # Release signing. The Android job passes four secrets:
+          # ANDROID_KEYSTORE_PATH is the path of the keystore file,
+          # ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_PASSWORD are passwords,
+          # ANDROID_KEY_ALIAS is the name of the key in the keystore.
+          # If ANDROID_KEYSTORE_PATH is empty, the release build stays
+          # unsigned and Google Play refuses the AAB. The log says so.
+          python3 artifacts/nexus-mobile/scripts/apply-release-signing.py android/app/build.gradle
+
       - name: Build Android APK and AAB
         working-directory: artifacts/nexus-mobile/android
-        run: ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon --stacktrace
         env:
           ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Verify Android release signature
+        working-directory: artifacts/nexus-mobile/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
+        run: |
+          set -euo pipefail
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          BUNDLE="app/build/outputs/bundle/release/app-release.aab"
+          if [ -z "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            echo "::warning::No Android signing secrets. The AAB is unsigned. Google Play will refuse it."
+            exit 0
+          fi
+          SIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          if [ ! -x "$SIGNER" ]; then
+            SIGNER="$(command -v apksigner)"
+          fi
+          echo "APK signature:"
+          "$SIGNER" verify --verbose --print-certs "$RELEASE_APK"
+          echo "AAB contents:"
+          unzip -l "$BUNDLE" | head -20
+          META_INF="$(unzip -l "$BUNDLE" | grep -c 'META-INF/.*\.SF' || true)"
+          if [ "$META_INF" -lt 1 ]; then
+            echo "::error::The AAB has no signature file in META-INF."
+            exit 1
+          fi
+          echo "Signed release APK and AAB confirmed."
 
       - name: Rename Android artifacts
         shell: bash
@@ -412,10 +447,16 @@ jobs:
           set -euo pipefail
           VERSION="${{ needs.build-web.outputs.version }}"
           APK_SRC="artifacts/nexus-mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK_SRC="artifacts/nexus-mobile/android/app/build/outputs/apk/release/app-release.apk"
           AAB_SRC="artifacts/nexus-mobile/android/app/build/outputs/bundle/release/app-release.aab"
           test -f "$APK_SRC"
           test -f "$AAB_SRC"
           cp "$APK_SRC" "artifacts/nexus-mobile/android/app/build/outputs/apk/debug/NEXUS-Converter-${VERSION}.apk"
+          if [ -f "$RELEASE_APK_SRC" ]; then
+            cp "$RELEASE_APK_SRC" "artifacts/nexus-mobile/android/app/build/outputs/apk/release/NEXUS-Converter-${VERSION}-release.apk"
+          else
+            echo "::warning::No release APK. The release signing is not configured."
+          fi
           cp "$AAB_SRC" "artifacts/nexus-mobile/android/app/build/outputs/bundle/release/NEXUS-Converter-${VERSION}.aab"
 
       - name: Upload Android APK and AAB
@@ -424,6 +465,7 @@ jobs:
           name: mobile-android
           path: |
             artifacts/nexus-mobile/android/app/build/outputs/apk/debug/*.apk
+            artifacts/nexus-mobile/android/app/build/outputs/apk/release/*.apk
             artifacts/nexus-mobile/android/app/build/outputs/bundle/release/*.aab
           retention-days: 3
 
