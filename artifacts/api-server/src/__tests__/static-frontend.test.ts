@@ -11,6 +11,7 @@ vi.mock("../services/ytdlp.js", () => ({
   checkYtDlp: vi.fn(() => true),
   getMediaInfo: vi.fn(),
   convertMedia: vi.fn(),
+  assertSafeMediaUrl: vi.fn(async () => {}),
   cleanToolError: vi.fn((stderr: string) => stderr),
 }));
 

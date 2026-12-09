@@ -22,6 +22,7 @@ vi.mock("../services/ytdlp.js", () => ({
     filePath: "/tmp/nexus-auth-test.mp4",
     fileName: "nexus-auth-test.mp4",
   })),
+  assertSafeMediaUrl: vi.fn(async () => {}),
   cleanToolError: vi.fn(() => "error"),
 }));
 

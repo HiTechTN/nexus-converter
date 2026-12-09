@@ -10,6 +10,7 @@ import { createJob, getJob, updateJob } from "../services/job-manager.js";
 // ─── Mock external services ─────────────────────────────────────────────────
 
 vi.mock("../services/ytdlp.js", () => ({
+  assertSafeMediaUrl: vi.fn(async () => {}),
   checkYtDlp: vi.fn(() => true),
   getYtDlpDiagnostics: vi.fn(() => ({
     version: "2026.12.06",

@@ -44,6 +44,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
     thumbnail?: string;
     duration?: number;
   } | null>(null);
+  const [infoError, setInfoError] = useState<string | null>(null);
 
   // Simulate loading
   useEffect(() => {
@@ -69,6 +70,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
   const handleFetchInfo = useCallback(async (targetUrl?: string) => {
     const value = (targetUrl ?? url).trim();
     if (!value) return;
+    setInfoError(null);
     try {
       const info = await mediaInfoMutation.mutateAsync({ url: value });
       setMediaInfo({
@@ -76,9 +78,12 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
         thumbnail: info.thumbnail,
         duration: info.duration,
       });
-    } catch {
+    } catch (error) {
       setMediaInfo(null);
-      toast("Impossible de récupérer les infos du média", "error");
+      const message = error instanceof Error ? error.message : "";
+      setInfoError(
+        message || "Aucun média détecté sur cette page. Essayez le lien direct du fichier."
+      );
     }
   }, [url, mediaInfoMutation, toast]);
 
@@ -284,7 +289,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
         </motion.h2>
         <p className="text-[#8888aa] font-body text-base sm:text-lg max-w-xl mx-auto px-4">
           Téléchargez et convertissez vos médias depuis{" "}
-          <span className="text-white">1000+ sites</span> en un clic
+          <span className="text-white">n’importe quel site web</span> en un clic
         </p>
         <div className="flex flex-wrap justify-center gap-2 text-xs font-body text-[#666688]">
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">YouTube</span>
@@ -292,8 +297,15 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Instagram</span>
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Twitter/X</span>
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Twitch</span>
-          <span className="px-2 py-1 border border-[#2a2a4a] rounded">+1000 autres</span>
+          <span className="px-2 py-1 border border-[#2a2a4a] rounded">Lien direct .mp4/.mp3/.m3u8</span>
+          <span className="px-2 py-1 border border-[#2a2a4a] rounded">Page avec vidéo intégrée</span>
         </div>
+        <p className="text-[#666688] text-[11px] font-body max-w-xl mx-auto px-4">
+          Collez une page de site connu, une page web ordinaire qui contient une
+          vidéo ou un audio, ou le lien direct vers un fichier. Les sites qui
+          demandent une connexion (compte requis) ne peuvent pas être lus sans
+          identifiants.
+        </p>
         <p className="text-[#555577] text-[10px] font-body">
           <kbd className="px-1 bg-[#1a1a2e] rounded">Ctrl</kbd>+<kbd className="px-1 bg-[#1a1a2e] rounded">Enter</kbd> pour lancer
         </p>
@@ -364,7 +376,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                         handleFetchInfo();
                       }
                     }}
-                    placeholder="https://www.youtube.com/watch?v=..."
+                    placeholder="Collez n’importe quel lien : page vidéo, fichier .mp4/.mp3/.m3u8…"
                     className="flex-1 px-4 py-3 bg-[#0a0a1a] border border-[#2a2a4a] rounded-lg text-white font-body text-sm
                                focus:outline-none focus:border-[#e94560] focus:shadow-[0_0_10px_rgba(233,69,96,0.2)]
                                placeholder:text-[#555577] transition-all"
@@ -428,6 +440,17 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                         Durée: {formatDuration(mediaInfo.duration)}
                       </p>
                     </div>
+                  </motion.div>
+                )}
+                {infoError && !mediaInfoMutation.isPending && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    role="alert"
+                    className="p-3 bg-[#e94560]/10 border border-[#e94560]/40 rounded-lg"
+                  >
+                    <p className="text-sm font-body text-[#e94560]">✗ {infoError}</p>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -572,7 +595,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       {/* Features Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 max-w-2xl mx-auto mt-6 sm:mt-8">
         {[
-          { icon: "🌐", title: "1000+ Sites", desc: "YouTube, TikTok, Instagram, Twitter/X, Twitch et plus" },
+          { icon: "🌐", title: "Tous les sites", desc: "1000+ sites connus, pages web ordinaires et liens directs" },
           { icon: "⚡", title: "Temps réel", desc: "Progression en direct via SSE" },
           { icon: "🧹", title: "Auto-nettoyage", desc: "Fichiers temporaires supprimés automatiquement" },
         ].map((feature) => (

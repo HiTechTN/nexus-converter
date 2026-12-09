@@ -9,7 +9,7 @@
 
 <p align="center">
   <strong>Application full-stack de téléchargement & conversion de médias</strong><br>
-  1000+ sites supportés — YouTube, TikTok, Instagram, Twitch, Twitter/X…
+  N’importe quel site web — liens directs, pages avec vidéo intégrée, 1000+ sites connus (YouTube, TikTok, Instagram, Twitch…)
 </p>
 
 <p align="center">
@@ -48,7 +48,8 @@ docker compose up --build -d
 
 | | |
 |---|---|
-| 🌐 **1000+ sites** | YouTube, TikTok, Instagram, Twitter/X, Twitch, Vimeo… |
+| 🌐 **Tous les sites** | 1000+ sites connus (YouTube, TikTok, Instagram…), pages web ordinaires avec vidéo/audio intégré, liens directs `.mp4/.mp3/.m3u8/.webm…` |
+| 🔒 **Limite** | Les sites qui demandent une connexion (compte requis) ne peuvent pas être lus sans identifiants. Les adresses locales / privées sont refusées. |
 | 📁 **Drag & Drop** | Upload de fichiers locaux |
 | 🎬 **Formats** | MP4, MKV, MP3, WAV |
 | 📺 **Qualité** | 480p, 720p, 1080p, 4K, Best |

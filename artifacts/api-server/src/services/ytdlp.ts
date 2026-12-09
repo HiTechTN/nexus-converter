@@ -3,6 +3,8 @@ import { existsSync, readdirSync } from "fs";
 import { mkdtemp } from "fs/promises";
 import { delimiter, join } from "path";
 import { homedir, tmpdir } from "os";
+import { lookup } from "dns/promises";
+import { isIP } from "net";
 
 /**
  * Find yt-dlp binary path
@@ -44,6 +46,109 @@ export function ytDlpEnv(): NodeJS.ProcessEnv {
  * "no such option", so pass it only when the installed version knows it.
  */
 const REMOTE_COMPONENTS_MIN_RELEASE = "2025.11.12";
+
+/**
+ * Detect media on any website, not only YouTube.
+ *
+ * yt-dlp knows about 1000+ sites, and its generic extractor handles
+ * direct file links (mp4, mp3, wav, webm, m3u8...) and ordinary web
+ * pages that embed a video or an audio file. getMediaInfo does one
+ * full scan. A dump can be a list (a page with several videos); the
+ * first playable item is the media.
+ *
+ * Security: only http(s) URLs reach yt-dlp, and private addresses are
+ * refused, so the server cannot be made to fetch its own network.
+ */
+export function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host.includes(":")) return true; // IPv6 literal: refuse all, simple and safe
+  const parts = host.split(".");
+  if (parts.length === 4 && parts.every((p) => /^\d+$/.test(p))) {
+    const [a, b] = parts.map(Number);
+    return (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b <= 127)
+    );
+  }
+  return false;
+}
+
+/** True when the URL is a public http(s) address yt-dlp may fetch. */
+export function isSafeMediaUrl(value: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (!parsed.hostname) return false;
+  return !isPrivateOrLocalHost(parsed.hostname);
+}
+
+/**
+ * True when a resolved address is private or local.
+ *
+ * The name check above is not enough: a public name can point to a
+ * private address. assertSafeMediaUrl resolves the name and
+ * refuses when any address is private or local, and also when the
+ * lookup fails (the link cannot be fetched without an address).
+ * The check and the yt-dlp fetch resolve at two different times;
+ * this stops the common case, not a name that changes mid-fetch.
+ *
+ * IPv6 literals are refused outright above. For resolved IPv6 we
+ * refuse loopback, link-local, and unique-local ranges. A mapped
+ * IPv4 address is judged by its IPv4 part.
+ */
+export function isPrivateOrLocalAddress(address: string): boolean {
+  const addr = address.trim().toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(addr);
+  if (mapped) return isPrivateOrLocalHost(mapped[1]);
+  if (addr.includes(":")) {
+    if (addr === "::1" || addr === "::") return true;
+    if (/^fe[89ab]/.test(addr)) return true; // fe80::/10 link-local
+    if (/^f[cd]/.test(addr)) return true; // fc00::/7 unique local
+    return false;
+  }
+  return isPrivateOrLocalHost(addr);
+}
+
+const REFUSED_URL = "URL refusée : seuls les liens http/https publics sont acceptés.";
+
+export async function assertSafeMediaUrl(value: string): Promise<void> {
+  if (!isSafeMediaUrl(value)) throw new Error(REFUSED_URL);
+  const hostname = new URL(value).hostname;
+  if (isIP(hostname)) return; // literal already judged above
+  let addresses: Array<{ address: string }>;
+  try {
+    addresses = await lookup(hostname, { all: true });
+  } catch {
+    throw new Error(REFUSED_URL);
+  }
+  if (addresses.some((a) => isPrivateOrLocalAddress(a.address))) {
+    throw new Error(REFUSED_URL);
+  }
+}
+
+/** Direct media file extensions, used by the fallback below. */
+const DIRECT_MEDIA_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|mp3|m4a|opus|ogg|flac|wav|m3u8|mpd)([?#]|$)/i;
+
+export function isDirectMediaUrl(value: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  return DIRECT_MEDIA_EXT.test(parsed.pathname);
+}
 
 /** True when a yt-dlp version string is new enough for --remote-components. */
 export function versionSupportsRemoteComponents(version: string): boolean {
@@ -194,67 +299,167 @@ export function cleanToolError(stderr: string, code: number | null): string {
 }
 
 /**
- * Get media info from a URL
+ * One yt-dlp info dump. The first JSON object on stdout, or null
+ * when yt-dlp prints nothing usable. A real tool error rejects.
  */
-export async function getMediaInfo(url: string): Promise<MediaInfo> {
+function runDumpJson(args: string[]): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const args = [
-      "--dump-json",
-      "--no-playlist",
-      "--no-warnings",
-      ...jsRuntimeArgs(),
-      "--flat",
-      url,
-    ];
-
     const proc = spawn(YTDLP_BIN, args, {
       stdio: ["ignore", "pipe", "pipe"],
       env: ytDlpEnv(),
     });
-
     let stdout = "";
     let stderr = "";
-
     proc.stdout.on("data", (data: Buffer) => {
       stdout += data.toString();
     });
-
     proc.stderr.on("data", (data: Buffer) => {
       stderr += data.toString();
     });
-
     proc.on("close", (code) => {
       if (code !== 0) {
         return reject(new Error(cleanToolError(stderr, code)));
       }
-      try {
-        const parsed = JSON.parse(stdout.split("\n")[0]);
-        resolve({
-          title: parsed.title || parsed.fulltitle || "Untitled",
-          url: parsed.webpage_url || url,
-          duration: parsed.duration || 0,
-          thumbnail: parsed.thumbnail,
-          formats: (parsed.formats || []).map((f: Record<string, unknown>) => ({
-            format_id: String(f.format_id || ""),
-            ext: String(f.ext || ""),
-            resolution: f.resolution ? String(f.resolution) : undefined,
-            filesize: f.filesize ? Number(f.filesize) : undefined,
-            format_note: f.format_note ? String(f.format_note) : undefined,
-            vcodec: f.vcodec ? String(f.vcodec) : undefined,
-            acodec: f.acodec ? String(f.acodec) : undefined,
-            fps: f.fps ? Number(f.fps) : undefined,
-          })),
-          webpage_url: parsed.webpage_url,
-        });
-      } catch (e) {
-        reject(new Error("Failed to parse yt-dlp output"));
+      for (const line of stdout.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          return resolve(JSON.parse(trimmed));
+        } catch {
+          continue;
+        }
       }
+      resolve(null);
     });
-
     proc.on("error", (err) => {
       reject(new Error(`yt-dlp not found: ${err.message}`));
     });
   });
+}
+
+/**
+ * Turn a raw yt-dlp dump into MediaInfo.
+ *
+ * A dump can be a single video, or a list (playlist / page with many
+ * videos). In the list case, take the first entry that carries a
+ * usable address: its own `url`, a `webpage_url`, then the echoed
+ * input URL. An entry without any address is skipped.
+ *
+ * Returns null when the dump has no video data at all.
+ */
+export function toMediaInfo(
+  parsed: unknown,
+  inputUrl: string
+): MediaInfo | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const root = parsed as Record<string, unknown>;
+
+  let item: Record<string, unknown> = root;
+  const entries = Array.isArray(root.entries) ? root.entries : [];
+  if (entries.length > 0) {
+    const first = entries.find(
+      (e) =>
+        e &&
+        typeof e === "object" &&
+        (typeof (e as Record<string, unknown>).url === "string" ||
+          typeof (e as Record<string, unknown>).webpage_url === "string")
+    ) as Record<string, unknown> | undefined;
+    if (!first) return null;
+    item = first;
+  }
+
+  const itemUrl =
+    (typeof item.url === "string" && item.url) ||
+    (typeof item.webpage_url === "string" && item.webpage_url) ||
+    "";
+  const formatsRaw = Array.isArray(item.formats) ? item.formats : [];
+  const hasMedia =
+    itemUrl !== "" ||
+    formatsRaw.length > 0 ||
+    typeof item.title === "string" ||
+    typeof item.ext === "string";
+  if (!hasMedia) return null;
+
+  const title =
+    (typeof item.title === "string" && item.title) ||
+    (typeof item.fulltitle === "string" && item.fulltitle) ||
+    (typeof root.title === "string" && root.title) ||
+    "Sans titre";
+
+  return {
+    title,
+    url: itemUrl || inputUrl,
+    duration: typeof item.duration === "number" ? item.duration : 0,
+    thumbnail:
+      typeof item.thumbnail === "string" ? item.thumbnail : undefined,
+    formats: formatsRaw.map((f: unknown) => {
+      const rec = (f ?? {}) as Record<string, unknown>;
+      return {
+        format_id: String(rec.format_id ?? ""),
+        ext: String(rec.ext ?? ""),
+        resolution: rec.resolution ? String(rec.resolution) : undefined,
+        filesize: rec.filesize ? Number(rec.filesize) : undefined,
+        format_note: rec.format_note ? String(rec.format_note) : undefined,
+        vcodec: rec.vcodec ? String(rec.vcodec) : undefined,
+        acodec: rec.acodec ? String(rec.acodec) : undefined,
+        fps: rec.fps ? Number(rec.fps) : undefined,
+      };
+    }),
+    webpage_url:
+      typeof item.webpage_url === "string" ? item.webpage_url : undefined,
+  };
+}
+
+/**
+ * Get media info from any URL. yt-dlp's generic extractor already
+ * handles direct files, streams, and pages that embed media, so no
+ * site list is needed. One full scan. The flat scan is not needed:
+ * it returned the same entries, only slower up-front work and a
+ * second process when it found nothing.
+ *
+ * A dump can be one video or a list. toMediaInfo takes the first
+ * playable item. When the scan fails or finds nothing, a direct
+ * media link is still accepted as one format, so the user can
+ * convert it. Otherwise the tool error is shown to the user.
+ */
+export async function getMediaInfo(url: string): Promise<MediaInfo> {
+  await assertSafeMediaUrl(url);
+
+  const args = [
+    "--dump-json",
+    "--no-playlist",
+    "--no-warnings",
+    ...jsRuntimeArgs(),
+    "--skip-download",
+    url,
+  ];
+
+  let lastError: Error | null = null;
+  let dumped: unknown = null;
+  try {
+    dumped = await runDumpJson(args);
+  } catch (err) {
+    lastError = err instanceof Error ? err : new Error(String(err));
+  }
+  const info = toMediaInfo(dumped, url);
+  if (info) return info;
+
+  if (isDirectMediaUrl(url)) {
+    const match = /\.([a-z0-9]+)$/i.exec(new URL(url).pathname);
+    const ext = match ? match[1].toLowerCase() : "mp4";
+    return {
+      title: "Fichier média direct",
+      url,
+      duration: 0,
+      formats: [{ format_id: "direct", ext }],
+      webpage_url: url,
+    };
+  }
+
+  if (lastError) throw lastError;
+  throw new Error(
+    "Aucun média détecté sur cette page. Collez le lien direct vers le fichier (.mp4, .mp3, .m3u8…) ou une page qui contient une vidéo."
+  );
 }
 
 export interface ConvertOptions {
@@ -271,6 +476,7 @@ export interface ConvertOptions {
 export async function convertMedia(
   options: ConvertOptions
 ): Promise<{ filePath: string; fileName: string }> {
+  await assertSafeMediaUrl(options.url);
   const tmpDir = await mkdtemp(join(tmpdir(), "nexus-converter-"));
   const outputTemplate = join(tmpDir, "%(title)s.%(ext)s");
 
@@ -353,21 +559,25 @@ export async function convertMedia(
       if (code !== 0) {
         return reject(new Error(cleanToolError(stderr, code)));
       }
-      if (!outputFile) {
-        return reject(new Error("Could not determine output file path"));
-      }
-
-      // Verify the output file exists; if not, find it in the temp directory
+      // yt-dlp prints the final path after the move. Trust a printed
+      // path as the result. When it prints nothing, take the file
+      // left in the temp folder instead of failing.
       let finalPath = outputFile;
-      if (!existsSync(finalPath)) {
-        const files = readdirSync(tmpDir);
+      if (!finalPath) {
+        const dirFiles = readdirSync(tmpDir).filter(
+          (f) => !f.endsWith(".part") && !f.endsWith(".ytdl")
+        );
         const targetExt = "." + options.format;
-        const match = files.find((f) => f.endsWith(targetExt));
-        if (match) {
-          finalPath = join(tmpDir, match);
-        } else if (files.length > 0) {
-          finalPath = join(tmpDir, files[0]);
+        const match =
+          dirFiles.find((f) => f.endsWith(targetExt)) ?? dirFiles[0];
+        if (!match) {
+          return reject(
+            new Error(
+              "Aucun fichier produit : la page ne contient peut-être pas de média téléchargeable."
+            )
+          );
         }
+        finalPath = join(tmpDir, match);
       }
 
       const fileName = finalPath.split("/").pop() || "output." + options.format;

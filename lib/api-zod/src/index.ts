@@ -68,9 +68,10 @@ export const MediaInfoResponseSchema = z.object({
   title: z.string(),
   url: z.string().url(),
   duration: z.number(),
-  thumbnail: z.string().url().optional(),
+  // Some sites return a relative or signed thumbnail address.
+  thumbnail: z.string().optional(),
   formats: z.array(FormatInfoSchema),
-  webpage_url: z.string().url().optional(),
+  webpage_url: z.string().optional(),
 });
 export type MediaInfoResponse = z.infer<typeof MediaInfoResponseSchema>;
 

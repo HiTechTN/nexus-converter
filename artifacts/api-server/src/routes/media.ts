@@ -10,6 +10,7 @@ import {
   getMediaInfo,
   convertMedia,
   cleanToolError,
+  assertSafeMediaUrl,
 } from "../services/ytdlp.js";
 import {
   createJob,
@@ -85,6 +86,13 @@ router.post("/api/media/convert", ...conversionLimit, async (req: Request, res: 
     }
 
     const { url, format, quality } = parsed.data;
+    try {
+      await assertSafeMediaUrl(url);
+    } catch (err) {
+      return res.status(400).json({
+        error: err instanceof Error ? err.message : "URL refusée",
+      });
+    }
     const userId = (req as AuthRequest).user?.id;
     const job = createJob(format, quality, url, userId);
 
