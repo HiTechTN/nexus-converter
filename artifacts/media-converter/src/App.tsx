@@ -70,7 +70,7 @@ export default function App() {
             <div className="container mx-auto px-4 text-center">
               <p className="text-[#8888aa] text-sm font-body">
                 <span className="font-display text-[#e94560] text-xs">NEXUS</span>{" "}
-                CONVERTER v1.2 &mdash; Propulsé par yt-dlp &amp; FFmpeg
+                CONVERTER v2.0.2 &mdash; Propulsé par yt-dlp &amp; FFmpeg
               </p>
               <p className="text-[#555577] text-[10px] font-body mt-1">
                 <kbd className="px-1 bg-[#1a1a2e] rounded">N</kbd> Nouvelle conversion
