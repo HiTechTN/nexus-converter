@@ -506,6 +506,16 @@ jobs:
             exit 1
           fi
 
+          # GitHub replaces spaces in asset names with dots on upload
+          # ("NEXUS Converter-x.exe" -> "NEXUS.Converter-x.exe"). Rename
+          # locally BEFORE checksums are generated, so the generated
+          # names match the uploaded ones exactly.
+          find release-assets -type f -name "* *" -print0 | while IFS= read -r -d '' f; do
+            new_name="$(dirname "$f")/$(basename "$f" | tr ' ' '.')"
+            echo "Normalize asset name: $f -> $new_name"
+            mv "$f" "$new_name"
+          done
+
           echo "=== Release assets ==="
           ls -lhR release-assets/
 
