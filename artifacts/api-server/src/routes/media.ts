@@ -12,6 +12,7 @@ import {
   cleanToolError,
   assertSafeMediaUrl,
 } from "../services/ytdlp.js";
+import { runConversionLimited } from "../services/conversion-limits.js";
 import {
   createJob,
   getJob,
@@ -19,6 +20,8 @@ import {
   addSSEClient,
   removeSSEClient,
   sendSSEEvent,
+  persistJobFile,
+  jobDir,
 } from "../services/job-manager.js";
 import { ConvertRequestSchema, MediaInfoRequestSchema } from "@workspace/api-zod";
 import { db, nowISO } from "../database/db.js";
@@ -273,23 +276,27 @@ async function processConversion(
   sendSSEEvent(jobId, "info", { message: "Démarrage de la conversion..." });
 
   try {
-    const result = await convertMedia({
-      url,
-      format,
-      quality,
-      onProgress: (percent, speed, eta) => {
-        updateJob(jobId, { progress: percent, speed, eta });
-        sendSSEEvent(jobId, "progress", { percent, speed, eta });
-      },
-    });
+    const result = await runConversionLimited((signal) =>
+      convertMedia({
+        url,
+        format,
+        quality,
+        signal,
+        onProgress: (percent, speed, eta) => {
+          updateJob(jobId, { progress: percent, speed, eta });
+          sendSSEEvent(jobId, "progress", { percent, speed, eta });
+        },
+      })
+    );
 
     const stats = await getFileSize(result.filePath);
+    const savedPath = persistJobFile(jobId, result.filePath, result.fileName);
 
     updateJob(jobId, {
       status: "completed",
       progress: 100,
       fileName: result.fileName,
-      filePath: result.filePath,
+      filePath: savedPath,
       fileSize: stats,
     });
 
@@ -319,8 +326,9 @@ async function processLocalFileConversion(
   sendSSEEvent(jobId, "info", { message: "Conversion du fichier local..." });
 
   try {
-    // For local files, use FFmpeg directly
-    const outputPath = join(TMP_DIR, `${jobId}.${format}`);
+    // For local files, use FFmpeg directly. The output goes straight
+    // into the job folder, so it survives a restart like link jobs.
+    const outputPath = join(jobDir(jobId), `converted.${format}`);
     const totalSec = getMediaDuration(filePath);
 
     // Determine ffmpeg arguments based on target format
@@ -328,30 +336,49 @@ async function processLocalFileConversion(
 
     let ffmpegStderr = "";
 
-    await new Promise<void>((resolve, reject) => {
-      const proc = spawn("ffmpeg", ffmpegArgs, { stdio: ["ignore", "pipe", "pipe"] });
+    mkdirSync(jobDir(jobId), { recursive: true });
 
-      proc.stderr.on("data", (data: Buffer) => {
-        const text = data.toString();
-        ffmpegStderr += text;
-        if (ffmpegStderr.length > 20000) {
-          ffmpegStderr = ffmpegStderr.slice(-20000);
-        }
+    await runConversionLimited(async (signal) => {
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn("ffmpeg", ffmpegArgs, {
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
+        });
+        const onAbort = () => {
+          try {
+            if (proc.pid) process.kill(-proc.pid, "SIGKILL");
+          } catch {
+            proc.kill("SIGKILL");
+          }
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
 
-        // Parse progress from FFmpeg stderr
-        const percent = parseFfmpegProgress(text, totalSec);
-        if (percent !== null) {
-          updateJob(jobId, { progress: percent });
-          sendSSEEvent(jobId, "progress", { percent });
-        }
+        proc.stderr.on("data", (data: Buffer) => {
+          const text = data.toString();
+          ffmpegStderr += text;
+          if (ffmpegStderr.length > 20000) {
+            ffmpegStderr = ffmpegStderr.slice(-20000);
+          }
+
+          // Parse progress from FFmpeg stderr
+          const percent = parseFfmpegProgress(text, totalSec);
+          if (percent !== null) {
+            updateJob(jobId, { progress: percent });
+            sendSSEEvent(jobId, "progress", { percent });
+          }
+        });
+
+        proc.on("close", (code) => {
+          signal.removeEventListener("abort", onAbort);
+          if (code === 0) resolve();
+          else reject(new Error(cleanToolError(ffmpegStderr, code)));
+        });
+
+        proc.on("error", (err) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(err);
+        });
       });
-
-      proc.on("close", (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(cleanToolError(ffmpegStderr, code)));
-      });
-
-      proc.on("error", (err) => reject(err));
     });
 
     const stats = await getFileSize(outputPath);

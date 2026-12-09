@@ -1,4 +1,6 @@
 import { motion, AnimatePresence } from "framer-motion";
+import { useT } from "../i18n";
+type TFn = ReturnType<typeof useT>;
 
 export interface ApiError {
   error?: string;
@@ -36,34 +38,24 @@ export function parseApiError(err: unknown): ApiError {
 }
 
 /** Error code → human-friendly label */
-function errorLabel(code?: string): string {
+function errorLabel(code: string | undefined, t: TFn): string {
   switch (code) {
-    case "EADDRNOTAVAIL":
-      return "Serveur API indisponible";
-    case "ECONNREFUSED":
-      return "Connexion refusée par le serveur";
-    case "ETIMEDOUT":
-      return "Délai d'attente dépassé";
-    case "ENOTFOUND":
-      return "Serveur introuvable";
-    default:
-      return "Erreur de connexion";
+    case "EADDRNOTAVAIL": return t("apiError.labelUnavailable");
+    case "ECONNREFUSED": return t("apiError.labelRefused");
+    case "ETIMEDOUT": return t("apiError.labelTimeout");
+    case "ENOTFOUND": return t("apiError.labelNotFound");
+    default: return t("apiError.labelGeneric");
   }
 }
 
 /** Error code → suggestion */
-function errorHint(code?: string): string {
+function errorHint(code: string | undefined, t: TFn): string {
   switch (code) {
-    case "EADDRNOTAVAIL":
-      return "Vérifiez que le serveur API est démarré sur le bon port.";
-    case "ECONNREFUSED":
-      return "Le serveur API refuse les connexions. Redémarrez-le avec ./start.sh";
-    case "ETIMEDOUT":
-      return "Le serveur met trop de temps à répondre. Vérifiez votre connexion.";
-    case "ENOTFOUND":
-      return "L'adresse du serveur est incorrecte.";
-    default:
-      return "Redémarrez l'application et réessayez.";
+    case "EADDRNOTAVAIL": return t("apiError.hintPort");
+    case "ECONNREFUSED": return t("apiError.hintRefused");
+    case "ETIMEDOUT": return t("apiError.hintTimeout");
+    case "ENOTFOUND": return t("apiError.hintAddress");
+    default: return t("apiError.hintRetry");
   }
 }
 
@@ -73,6 +65,7 @@ export default function ApiErrorDisplay({
   onRetry,
   className = "",
 }: ApiErrorDisplayProps) {
+  const t = useT();
   const structured = typeof error === "string" ? parseApiError(error) : error;
 
   return (
@@ -89,14 +82,14 @@ export default function ApiErrorDisplay({
             <div className="flex items-center gap-2">
               <span className="text-[#e94560] text-sm">⚠</span>
               <span className="font-display text-xs tracking-widest text-[#e94560] uppercase">
-                {errorLabel(structured.code)}
+                {errorLabel(structured.code, t)}
               </span>
             </div>
             {onDismiss && (
               <button
                 onClick={onDismiss}
                 className="text-[#8888aa] hover:text-white text-sm transition-colors"
-                aria-label="Fermer"
+                aria-label={t("apiError.close")}
               >
                 ✕
               </button>
@@ -121,7 +114,7 @@ export default function ApiErrorDisplay({
 
             {/* Hint */}
             <p className="text-sm font-body text-[#8888aa]">
-              {errorHint(structured.code)}
+              {errorHint(structured.code, t)}
             </p>
 
             {/* Retry button */}
@@ -137,7 +130,7 @@ export default function ApiErrorDisplay({
                   <polyline points="23 4 23 10 17 10" />
                   <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
                 </svg>
-                RÉESSAYER
+                {t("apiError.retry")}
               </motion.button>
             )}
 
@@ -145,7 +138,7 @@ export default function ApiErrorDisplay({
             {structured.message && structured.message !== structured.error && (
               <details className="group">
                 <summary className="text-[10px] font-display tracking-widest text-[#666688] uppercase cursor-pointer hover:text-[#8888aa] transition-colors">
-                  Détails techniques
+                  {t("apiError.details")}
                 </summary>
                 <pre className="mt-2 p-3 bg-[#0a0a1a] rounded-lg text-[11px] font-mono text-[#ffaa00]/70 overflow-x-auto whitespace-pre-wrap break-all border border-[#2a2a4a]">
                   {structured.message}

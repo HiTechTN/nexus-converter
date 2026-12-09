@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { EventEmitter } from "events";
 
-const { spawnMock, versionState } = vi.hoisted(() => ({
+const { spawnMock, versionState, lookupMock } = vi.hoisted(() => ({
   spawnMock: vi.fn(),
   versionState: { value: "2026.12.06" },
+  lookupMock: vi.fn(),
 }));
+
+vi.mock("dns/promises", () => ({ lookup: lookupMock }));
 
 vi.mock("child_process", () => ({
   spawn: spawnMock,
@@ -22,34 +25,52 @@ import {
 } from "../services/ytdlp.js";
 
 interface FakeProcess extends EventEmitter {
+  stdin: EventEmitter & { write: (data: string) => void; end: () => void };
   stdout: EventEmitter;
   stderr: EventEmitter;
 }
 
-/** Run a fake yt-dlp process: one progress chunk, one output path, then exit. */
+/** Run a fake pinned helper: progress, one result line, then exit. */
 function fakeYtDlp(outputPath: string, stderr = ""): FakeProcess {
   const proc = new EventEmitter() as FakeProcess;
   proc.stdout = new EventEmitter();
   proc.stderr = new EventEmitter();
+  proc.stdin = Object.assign(new EventEmitter(), {
+    data: "",
+    write(this: { data: string }, chunk: string) {
+      this.data += chunk;
+    },
+    end: () => {},
+  }) as FakeProcess["stdin"] & { data: string };
 
   setImmediate(() => {
     if (stderr) proc.stderr.emit("data", Buffer.from(stderr));
-    proc.stdout.emit("data", Buffer.from(`${outputPath}\n`));
+    proc.stdout.emit("data", Buffer.from('{"progress":50}\n'));
+    proc.stdout.emit(
+      "data",
+      Buffer.from(`${JSON.stringify({ filePath: outputPath })}\n`)
+    );
     proc.emit("close", 0);
   });
 
   return proc;
 }
 
+function helperRequestRaw(index = 0): Record<string, unknown> {
+  const proc = spawnMock.mock.results[index]?.value as
+    | (FakeProcess & { stdin: { data: string } })
+    | undefined;
+  return JSON.parse(proc?.stdin.data ?? "{}") as Record<string, unknown>;
+}
+
 function spawnArgs(index = 0): string[] {
   return spawnMock.mock.calls[index][1] as string[];
 }
 
-/** Value that follows `flag` in the yt-dlp arguments. */
-function valueOf(args: string[], flag: string): string | undefined {
-  const index = args.indexOf(flag);
-  return index === -1 ? undefined : args[index + 1];
-}
+beforeEach(() => {
+  lookupMock.mockReset();
+  lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+});
 
 describe("yt-dlp quality arguments", () => {
   beforeEach(() => {
@@ -65,12 +86,12 @@ describe("yt-dlp quality arguments", () => {
       quality: "1080p",
     });
 
-    const args = spawnArgs();
-    const format = valueOf(args, "-f") ?? "";
+    const request = helperRequestRaw();
+    const format = String(request.format ?? "");
 
     expect(format).toContain("[height<=1080]");
     expect(format.endsWith("/best")).toBe(true);
-    expect(valueOf(args, "--merge-output-format")).toBe("mp4");
+    expect(request.mergeFormat).toBe("mp4");
     expect(result.fileName).toBe("video.mp4");
   });
 
@@ -83,7 +104,8 @@ describe("yt-dlp quality arguments", () => {
       quality: "best",
     });
 
-    const format = valueOf(spawnArgs(), "-f") ?? "";
+    const request = helperRequestRaw();
+    const format = String(request.format ?? "");
     expect(format).not.toContain("height<=");
     expect(format.endsWith("/best")).toBe(true);
   });
@@ -97,7 +119,8 @@ describe("yt-dlp quality arguments", () => {
       quality: "4k",
     });
 
-    expect(valueOf(spawnArgs(), "-f")).toContain("[height<=2160]");
+    const request = helperRequestRaw();
+    expect(String(request.format ?? "")).toContain("[height<=2160]");
   });
 
   it("ignores height for mp3 and extracts the audio", async () => {
@@ -109,12 +132,11 @@ describe("yt-dlp quality arguments", () => {
       quality: "720p",
     });
 
-    const args = spawnArgs();
+    const request = helperRequestRaw();
 
-    expect(valueOf(args, "-f")).toBe("bestaudio/best");
-    expect(valueOf(args, "--audio-format")).toBe("mp3");
-    expect(args).toContain("-x");
-    expect(args).not.toContain("--merge-output-format");
+    expect(request.format).toBe("bestaudio/best");
+    expect(request.audioFormat).toBe("mp3");
+    expect(request.mergeFormat).toBeUndefined();
   });
 
   it("allows the remote challenge solver used by YouTube", async () => {
@@ -126,8 +148,7 @@ describe("yt-dlp quality arguments", () => {
       quality: "best",
     });
 
-    const args = spawnArgs();
-    expect(valueOf(args, "--remote-components")).toBe("ejs:github");
+    expect(helperRequestRaw().remoteComponents).toBe(true);
   });
 
   it("adds the Deno install folder to the yt-dlp PATH", async () => {
@@ -141,6 +162,21 @@ describe("yt-dlp quality arguments", () => {
 
     const options = spawnMock.mock.calls[0][2] as { env?: { PATH?: string } };
     expect(options.env?.PATH ?? "").toContain(".deno/bin");
+  });
+
+  it("fetches the checked address, not the name again", async () => {
+    spawnMock.mockImplementation(() => fakeYtDlp("/tmp/nexus-fake/video.mp4"));
+
+    await convertMedia({
+      url: "https://example.com/video",
+      format: "mp4",
+      quality: "best",
+    });
+
+    const request = helperRequestRaw();
+    expect(request.url).toBe("https://example.com/video");
+    expect(request.pinnedHost).toBe("example.com");
+    expect(request.pinnedAddress).toBe("93.184.216.34");
   });
 
   it("passes the last percentage of a chunk to onProgress", async () => {
@@ -159,11 +195,7 @@ describe("yt-dlp quality arguments", () => {
       onProgress,
     });
 
-    expect(onProgress).toHaveBeenCalled();
-    const [percent, speed, eta] = onProgress.mock.calls[0];
-    expect(percent).toBe(50);
-    expect(speed).toBe("1.00MiB/s");
-    expect(eta).toBe(9);
+    expect(onProgress).toHaveBeenCalledWith(50);
   });
 });
 
@@ -196,10 +228,10 @@ describe("remote components support", () => {
       quality: "best",
     });
 
-    expect(valueOf(spawnArgs(), "--remote-components")).toBe("ejs:github");
+    expect(helperRequestRaw().remoteComponents).toBe(true);
   });
 
-  it("keeps working with an old yt-dlp that has no --remote-components", async () => {
+  it("keeps working with an old yt-dlp that has no remote solver", async () => {
     versionState.value = "2024.08.06";
     spawnMock.mockImplementation(() => fakeYtDlp("/tmp/nexus-fake/video.mp4"));
 
@@ -209,10 +241,9 @@ describe("remote components support", () => {
       quality: "best",
     });
 
-    const args = spawnArgs();
-    expect(args).not.toContain("--remote-components");
-    expect(args).not.toContain("ejs:github");
-    expect(valueOf(args, "-f")).toBeTruthy();
+    const request = helperRequestRaw();
+    expect(request.remoteComponents).toBe(false);
+    expect(String(request.format ?? "")).toBeTruthy();
     expect(result.fileName).toBe("video.mp4");
   });
 
@@ -226,7 +257,7 @@ describe("remote components support", () => {
       quality: "best",
     });
 
-    expect(spawnArgs()).not.toContain("--remote-components");
+    expect(helperRequestRaw().remoteComponents).toBe(false);
   });
 });
 

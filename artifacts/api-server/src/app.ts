@@ -9,7 +9,11 @@ import toolsRouter from "./routes/tools.js";
 import authRouter from "./routes/auth.js";
 import userRouter from "./routes/user.js";
 import adminRouter from "./routes/admin.js";
-import { initDatabase } from "./database/db.js";
+import { initDatabase, db } from "./database/db.js";
+import {
+  bindJobDb,
+  loadPersistedJobs,
+} from "./services/job-manager.js";
 import { authMiddleware } from "./middleware/auth.js";
 import { rateLimitMiddleware } from "./middleware/rate-limit.js";
 import { adminMiddleware } from "./middleware/admin.js";
@@ -19,6 +23,15 @@ const app = express();
 // ─── Database ────────────────────────────────────────────────────────────────
 
 initDatabase();
+
+// Saved jobs survive a restart: completed downloads stay available.
+bindJobDb(db);
+const restored = loadPersistedJobs();
+if (restored.loaded > 0 || restored.dropped > 0) {
+  console.log(
+    `[jobs] ${restored.loaded} job(s) restauré(s), ${restored.dropped} supprimé(s)`
+  );
+}
 
 // Frontend build served by the API (Docker / production mode).
 // The path follows this file, so it works from src/ and from dist/.

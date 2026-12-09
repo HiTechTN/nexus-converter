@@ -100,8 +100,6 @@ export function isSafeMediaUrl(value: string): boolean {
  * private address. assertSafeMediaUrl resolves the name and
  * refuses when any address is private or local, and also when the
  * lookup fails (the link cannot be fetched without an address).
- * The check and the yt-dlp fetch resolve at two different times;
- * this stops the common case, not a name that changes mid-fetch.
  *
  * IPv6 literals are refused outright above. For resolved IPv6 we
  * refuse loopback, link-local, and unique-local ranges. A mapped
@@ -122,11 +120,23 @@ export function isPrivateOrLocalAddress(address: string): boolean {
 
 const REFUSED_URL = "URL refusée : seuls les liens http/https publics sont acceptés.";
 
-export async function assertSafeMediaUrl(value: string): Promise<void> {
+export interface PinnedUrl {
+  url: string;
+  host: string;
+  address: string;
+}
+
+export function pinUrlToAddress(value: string, address: string): PinnedUrl {
+  const parsed = new URL(value);
+  return { url: value, host: parsed.hostname, address };
+}
+
+export async function assertSafeMediaUrl(value: string): Promise<PinnedUrl> {
   if (!isSafeMediaUrl(value)) throw new Error(REFUSED_URL);
-  const hostname = new URL(value).hostname;
-  if (isIP(hostname)) return; // literal already judged above
-  let addresses: Array<{ address: string }>;
+  const parsed = new URL(value);
+  const hostname = parsed.hostname;
+  if (isIP(hostname)) return { url: value, host: hostname, address: hostname };
+  let addresses: Array<{ address: string; family: number }>;
   try {
     addresses = await lookup(hostname, { all: true });
   } catch {
@@ -135,6 +145,117 @@ export async function assertSafeMediaUrl(value: string): Promise<void> {
   if (addresses.some((a) => isPrivateOrLocalAddress(a.address))) {
     throw new Error(REFUSED_URL);
   }
+  const chosen = addresses.find((a) => a.family === 4) ?? addresses[0];
+  return pinUrlToAddress(value, chosen.address);
+}
+
+const PINNED_SCRIPT = join(
+  new URL("..", import.meta.url).pathname,
+  "scripts",
+  "ytdlp_pinned.py"
+);
+
+/**
+ * Run yt-dlp through the pinned-address helper.
+ *
+ * The helper replaces getaddrinfo for the checked host only, so
+ * yt-dlp fetches the address the guard already refused or accepted.
+ * The URL keeps the real host name: SNI, Host and the certificate
+ * check stay normal. yt-dlp has no CLI flag for this (an address in
+ * the URL breaks the certificate check), so the helper runs the
+ * yt-dlp Python library, the same engine the CLI uses.
+ */
+function runPinnedYtDlp(
+  request: Record<string, unknown>,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("python3", [PINNED_SCRIPT], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: ytDlpEnv(),
+      detached: signal !== undefined,
+    });
+    // Stop the whole helper tree (helper plus its ffmpeg children).
+    const onAbort = () => {
+      try {
+        if (proc.pid) process.kill(-proc.pid, "SIGKILL");
+      } catch {
+        proc.kill("SIGKILL");
+      }
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let stdout = "";
+    let stderr = "";
+    let lastLine = "";
+
+    proc.stdout.on("data", (data: Buffer) => {
+      stdout += data.toString();
+      // yt-dlp prints [download] text on the same stream. Find the
+      // JSON objects in it; ignore the rest.
+      let start = stdout.indexOf("{");
+      while (start !== -1) {
+        const end = stdout.indexOf("}", start);
+        if (end === -1) break;
+        const candidate = stdout.slice(start, end + 1);
+        try {
+          const parsed = JSON.parse(candidate) as Record<string, unknown>;
+          lastLine = candidate;
+          if (typeof parsed.progress === "number" && onProgress) {
+            onProgress(Math.min(parsed.progress, 100));
+          }
+          stdout = stdout.slice(end + 1);
+        } catch {
+          // not JSON yet; keep it for more data
+          break;
+        }
+        start = stdout.indexOf("{");
+      }
+      // Drop plain download text so the buffer stays small.
+      if (!stdout.includes("{")) {
+        stdout = "";
+      } else if (stdout.length > 8192 && !stdout.trimStart().startsWith("{")) {
+        const cut = stdout.indexOf("{");
+        stdout = cut === -1 ? "" : stdout.slice(cut);
+      }
+    });
+    proc.stderr.on("data", (data: Buffer) => {
+      stderr += data.toString();
+    });
+    proc.on("error", (err) => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(err);
+    });
+    proc.on("close", (code) => {
+      signal?.removeEventListener("abort", onAbort);
+      const line = lastLine || stdout.trim().slice(stdout.trim().indexOf("{"));
+      if (!line) {
+        return reject(
+          new Error(cleanToolError(stderr, code) || "yt-dlp helper gave no result")
+        );
+      }
+      try {
+        const parsed = JSON.parse(line) as Record<string, unknown>;
+        if (typeof parsed.error === "string") {
+          return reject(new Error(parsed.error));
+        }
+        resolve(parsed);
+      } catch {
+        reject(new Error("yt-dlp helper gave an unreadable result"));
+      }
+    });
+    proc.stdin.write(JSON.stringify(request));
+    proc.stdin.end();
+  });
+}
+
+function pinnedRequest(pinned: PinnedUrl): Record<string, unknown> {
+  return {
+    url: pinned.url,
+    pinnedHost: pinned.host,
+    pinnedAddress: pinned.address,
+    remoteComponents: supportsRemoteComponents(),
+  };
 }
 
 /** Direct media file extensions, used by the fallback below. */
@@ -254,12 +375,6 @@ function supportsRemoteComponents(): boolean {
   return version !== null && versionSupportsRemoteComponents(version);
 }
 
-/** yt-dlp fetches its challenge solver from GitHub only when needed. */
-function jsRuntimeArgs(): string[] {
-  return supportsRemoteComponents()
-    ? ["--remote-components", "ejs:github"]
-    : [];
-}
 
 export interface MediaInfo {
   title: string;
@@ -299,42 +414,18 @@ export function cleanToolError(stderr: string, code: number | null): string {
 }
 
 /**
- * One yt-dlp info dump. The first JSON object on stdout, or null
- * when yt-dlp prints nothing usable. A real tool error rejects.
+ * Ask the pinned helper for a media dump.
+ *
+ * yt-dlp exits with an empty dump for some pages, and with a real
+ * error for others. A real error rejects, so the caller can show
+ * the cause. No dump at all resolves to null.
  */
-function runDumpJson(args: string[]): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(YTDLP_BIN, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: ytDlpEnv(),
-    });
-    let stdout = "";
-    let stderr = "";
-    proc.stdout.on("data", (data: Buffer) => {
-      stdout += data.toString();
-    });
-    proc.stderr.on("data", (data: Buffer) => {
-      stderr += data.toString();
-    });
-    proc.on("close", (code) => {
-      if (code !== 0) {
-        return reject(new Error(cleanToolError(stderr, code)));
-      }
-      for (const line of stdout.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          return resolve(JSON.parse(trimmed));
-        } catch {
-          continue;
-        }
-      }
-      resolve(null);
-    });
-    proc.on("error", (err) => {
-      reject(new Error(`yt-dlp not found: ${err.message}`));
-    });
+async function runDumpJson(pinned: PinnedUrl): Promise<unknown> {
+  const result = await runPinnedYtDlp({
+    mode: "info",
+    ...pinnedRequest(pinned),
   });
+  return result.info ?? null;
 }
 
 /**
@@ -423,21 +514,12 @@ export function toMediaInfo(
  * convert it. Otherwise the tool error is shown to the user.
  */
 export async function getMediaInfo(url: string): Promise<MediaInfo> {
-  await assertSafeMediaUrl(url);
-
-  const args = [
-    "--dump-json",
-    "--no-playlist",
-    "--no-warnings",
-    ...jsRuntimeArgs(),
-    "--skip-download",
-    url,
-  ];
+  const pinned = await assertSafeMediaUrl(url);
 
   let lastError: Error | null = null;
   let dumped: unknown = null;
   try {
-    dumped = await runDumpJson(args);
+    dumped = await runDumpJson(pinned);
   } catch (err) {
     lastError = err instanceof Error ? err : new Error(String(err));
   }
@@ -467,6 +549,7 @@ export interface ConvertOptions {
   format: string;
   quality: string;
   onProgress?: (percent: number, speed?: string, eta?: number) => void;
+  signal?: AbortSignal;
 }
 
 /**
@@ -476,7 +559,7 @@ export interface ConvertOptions {
 export async function convertMedia(
   options: ConvertOptions
 ): Promise<{ filePath: string; fileName: string }> {
-  await assertSafeMediaUrl(options.url);
+  const pinned = await assertSafeMediaUrl(options.url);
   const tmpDir = await mkdtemp(join(tmpdir(), "nexus-converter-"));
   const outputTemplate = join(tmpDir, "%(title)s.%(ext)s");
 
@@ -507,87 +590,51 @@ export async function convertMedia(
 
   const formatOpt = formatMap[options.format] || formatMap.mp4;
 
-  const args = [
-    "--no-playlist",
-    "--newline",
-    "--no-warnings",
-    ...jsRuntimeArgs(),
-    "--print", "after_move:filepath",
-    "-o", outputTemplate,
-    "-f", formatOpt,
-    ...(options.format === "mp3" || options.format === "wav"
-      ? ["-x", "--audio-format", options.format]
-      : ["--merge-output-format", options.format]),
-    options.url,
-  ];
+  const result = await runPinnedYtDlp(
+    {
+      mode: "convert",
+      url: pinned.url,
+      pinnedHost: pinned.host,
+      pinnedAddress: pinned.address,
+      remoteComponents: supportsRemoteComponents(),
+      format: formatOpt,
+      outtmpl: outputTemplate,
+      mergeFormat:
+        options.format === "mp3" || options.format === "wav"
+          ? undefined
+          : options.format,
+      audioFormat:
+        options.format === "mp3" || options.format === "wav"
+          ? options.format
+          : undefined,
+    },
+    options.onProgress ? (percent) => options.onProgress?.(percent) : undefined,
+    options.signal
+  );
 
-  return new Promise((resolve, reject) => {
-    const proc = spawn(YTDLP_BIN, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: ytDlpEnv(),
-    });
+  const printedPath =
+    typeof result.filePath === "string" ? result.filePath : "";
 
-    let stderr = "";
-    let outputFile = "";
+  // yt-dlp prints no path for a list dump. Trust a printed path as
+  // the result. When there is none, take the file left in the temp
+  // folder instead of failing.
+  let finalPath = printedPath;
+  if (!finalPath) {
+    const dirFiles = readdirSync(tmpDir).filter(
+      (f) => !f.endsWith(".part") && !f.endsWith(".ytdl")
+    );
+    const targetExt = "." + options.format;
+    const match = dirFiles.find((f) => f.endsWith(targetExt)) ?? dirFiles[0];
+    if (!match) {
+      throw new Error(
+        "Aucun fichier produit : la page ne contient peut-être pas de média téléchargeable."
+      );
+    }
+    finalPath = join(tmpDir, match);
+  }
 
-    proc.stdout.on("data", (data: Buffer) => {
-      const line = data.toString().trim();
-      if (line && !line.startsWith("[")) {
-        outputFile = line;
-      }
-    });
-
-    proc.stderr.on("data", (data: Buffer) => {
-      stderr += data.toString();
-      // Parse progress from yt-dlp stderr output.
-      // One chunk can hold several lines: keep the last percent value.
-      const text = data.toString();
-      const matches = [...text.matchAll(/(\d+(?:\.\d+)?)%/g)];
-      if (matches.length > 0 && options.onProgress) {
-        const percent = parseFloat(matches[matches.length - 1][1]);
-        const speedMatch = text.match(/at\s+([\d.]+[KMG]?i?B\/s)/);
-        const etaMatch = text.match(/ETA\s+(\d+):(\d+)/);
-        const speed = speedMatch ? speedMatch[1] : undefined;
-        const eta = etaMatch
-          ? parseInt(etaMatch[1]) * 60 + parseInt(etaMatch[2])
-          : undefined;
-        options.onProgress(Math.min(percent, 100), speed, eta);
-      }
-    });
-
-    proc.on("close", (code) => {
-      if (code !== 0) {
-        return reject(new Error(cleanToolError(stderr, code)));
-      }
-      // yt-dlp prints the final path after the move. Trust a printed
-      // path as the result. When it prints nothing, take the file
-      // left in the temp folder instead of failing.
-      let finalPath = outputFile;
-      if (!finalPath) {
-        const dirFiles = readdirSync(tmpDir).filter(
-          (f) => !f.endsWith(".part") && !f.endsWith(".ytdl")
-        );
-        const targetExt = "." + options.format;
-        const match =
-          dirFiles.find((f) => f.endsWith(targetExt)) ?? dirFiles[0];
-        if (!match) {
-          return reject(
-            new Error(
-              "Aucun fichier produit : la page ne contient peut-être pas de média téléchargeable."
-            )
-          );
-        }
-        finalPath = join(tmpDir, match);
-      }
-
-      const fileName = finalPath.split("/").pop() || "output." + options.format;
-      resolve({ filePath: finalPath, fileName });
-    });
-
-    proc.on("error", (err) => {
-      reject(new Error(`yt-dlp not found: ${err.message}`));
-    });
-  });
+  const fileName = finalPath.split("/").pop() || "output." + options.format;
+  return { filePath: finalPath, fileName };
 }
 
 /**

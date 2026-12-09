@@ -5,9 +5,8 @@
 #   - 🌐 Web (GitHub Pages)
 #   - 🖥️ Desktop Linux (.AppImage, .deb, .rpm, .tar.gz)
 #   - 🖥️ Desktop Windows (.exe, .portable, .msi)
-#   - 🖥️ Desktop macOS (.dmg, .zip)
 #   - 📱 Android (.apk, .aab)
-#   - 📱 iOS (.ipa)
+# (macOS et iOS : aucun job — le projet iOS n'existe pas encore dans le dépôt)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 name: Release
@@ -47,9 +46,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -66,13 +65,13 @@ jobs:
       version: ${{ steps.version.outputs.version }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
@@ -100,14 +99,14 @@ jobs:
           fi
 
       - name: Upload web build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: web-build
           path: artifacts/media-converter/dist/
           retention-days: 3
 
       - name: Upload api-server build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: api-server-build
           path: artifacts/api-server/dist/
@@ -126,14 +125,14 @@ jobs:
         run: bash scripts/package-api.sh ${{ steps.version.outputs.version }}
 
       - name: Upload web zip for release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: web-dist-zip
           path: artifacts/media-converter/nexus-web-*.zip
           retention-days: 3
 
       - name: Upload api-server zip for release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: api-server-dist-zip
           path: release/nexus-api-server-*.zip
@@ -148,13 +147,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
@@ -173,13 +172,13 @@ jobs:
         run: pnpm install --frozen-lockfile=false
 
       - name: Download web build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: web-build
           path: artifacts/media-converter/dist/
 
       - name: Download api-server build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: api-server-build
           path: artifacts/api-server/dist/
@@ -202,7 +201,7 @@ jobs:
           NODE_ENV: production
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: desktop-linux
           path: |
@@ -223,13 +222,13 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
@@ -238,13 +237,13 @@ jobs:
         run: pnpm install --frozen-lockfile=false
 
       - name: Download web build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: web-build
           path: artifacts/media-converter/dist/
 
       - name: Download api-server build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: api-server-build
           path: artifacts/api-server/dist/
@@ -264,7 +263,7 @@ jobs:
           NODE_ENV: production
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: desktop-windows
           path: |
@@ -275,92 +274,25 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────
   # 4. BUILD DESKTOP macOS (.dmg, .zip)
-  # ──────────────────────────────────────────────────────────────────────────
-  desktop-macos:
-    name: "🖥️ Desktop macOS"
-    needs: [build-web]
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: "pnpm"
-
-      - name: Install system dependencies (macOS)
-        run: |
-          brew install imagemagick
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
-
-      - name: Download web build
-        uses: actions/download-artifact@v4
-        with:
-          name: web-build
-          path: artifacts/media-converter/dist/
-
-      - name: Download api-server build
-        uses: actions/download-artifact@v4
-        with:
-          name: api-server-build
-          path: artifacts/api-server/dist/
-
-      - name: Generate desktop icons
-        run: bash artifacts/nexus-desktop/scripts/generate-icons.sh
-
-      - name: Build Electron app
-        run: |
-          cd artifacts/nexus-desktop
-          pnpm run build:electron
-        env:
-          NODE_ENV: production
-
-      - name: Package for macOS
-        run: |
-          cd artifacts/nexus-desktop
-          npx electron-builder --mac --publish=never
-        env:
-          NODE_ENV: production
-
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-macos
-          path: |
-            artifacts/nexus-desktop/release/*.dmg
-            artifacts/nexus-desktop/release/*.zip
-            artifacts/nexus-desktop/release/*.blockmap
-          retention-days: 3
-
-  # ──────────────────────────────────────────────────────────────────────────
-  # 5. BUILD ANDROID (.apk, .aab)
-  # ──────────────────────────────────────────────────────────────────────────
   mobile-android:
     name: "📱 Android APK/AAB"
     needs: [build-web]
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "21"
@@ -378,42 +310,17 @@ jobs:
         run: python3 artifacts/nexus-mobile/scripts/check-android-signing.py
 
       # android-actions/setup-android@v3 fails on the current ubuntu-latest
-      # image. Do not trust the runner SDK: always install a fresh copy of
-      # the command-line tools and the packages this project needs.
+      # image. Install a fresh copy of the command-line tools and the
+      # packages this project needs. The script avoids the `yes |
+      # sdkmanager --licenses` SIGPIPE failure under pipefail.
       - name: Setup Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          SDK_DIR="$HOME/android-sdk"
-          TOOLS_ZIP="/tmp/cmdline-tools.zip"
-          TOOLS_TMP="/tmp/android-cmdline-tools"
-          rm -rf "$SDK_DIR" "$TOOLS_TMP" "$TOOLS_ZIP"
-
-          mkdir -p "$SDK_DIR/cmdline-tools"
-          curl --retry 3 --retry-delay 5 -fsSL -o "$TOOLS_ZIP" \
-            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -qo "$TOOLS_ZIP" -d "$TOOLS_TMP"
-          mv "$TOOLS_TMP/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
-
-          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null
-          "$SDKMANAGER" --sdk_root="$SDK_DIR" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-
-          test -d "$SDK_DIR/platforms/android-34"
-          test -x "$SDK_DIR/build-tools/34.0.0/apksigner"
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
-          "$SDKMANAGER" --sdk_root="$SDK_DIR" --list_installed | head -n 40
+        run: bash scripts/setup-android-sdk.sh
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile=false
 
       - name: Download web build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: web-build
           path: artifacts/media-converter/dist/
@@ -456,7 +363,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: mobile-android
           path: artifacts/nexus-mobile/android/app/build/outputs/apk/debug/*.apk
@@ -465,7 +372,7 @@ jobs:
 
       - name: Upload Android AAB
         if: ${{ env.ANDROID_SIGNING_CONFIGURED == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: mobile-android-aab
           path: artifacts/nexus-mobile/android/app/build/outputs/bundle/release/*.aab
@@ -474,85 +381,6 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────
   # 5. BUILD iOS (.ipa) — macOS runner uniquement
-  # ──────────────────────────────────────────────────────────────────────────
-  mobile-ios:
-    name: "📱 iOS IPA"
-    needs: [build-web]
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: "pnpm"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
-
-      - name: Download web build
-        uses: actions/download-artifact@v4
-        with:
-          name: web-build
-          path: artifacts/media-converter/dist/
-
-      - name: Add & Sync Capacitor iOS
-        run: |
-          cd artifacts/nexus-mobile
-          [ -d ios/App/App.xcodeproj ] || npx cap add ios
-          npx cap sync ios
-
-      - name: Build iOS (debug)
-        run: |
-          cd artifacts/nexus-mobile/ios
-          xcodebuild -workspace App.xcworkspace \
-            -scheme App \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -derivedDataPath build \
-            build
-
-      - name: Build iOS (release archive)
-        run: |
-          cd artifacts/nexus-mobile/ios
-          xcodebuild -workspace App.xcworkspace \
-            -scheme App \
-            -configuration Release \
-            -archivePath build/App.xcarchive \
-            archive
-        env:
-          APPLE_DEVELOPER_TEAM: ${{ secrets.APPLE_DEVELOPER_TEAM }}
-          APPLE_CERTIFICATES: ${{ secrets.APPLE_CERTIFICATES }}
-
-      - name: Export IPA
-        run: |
-          cd artifacts/nexus-mobile/ios
-          if [ -n "$APPLE_DEVELOPER_TEAM" ]; then
-            xcodebuild -exportArchive \
-              -archivePath build/App.xcarchive \
-              -exportPath build/App.ipa \
-              -exportOptionsPlist exportOptions.plist
-          else
-            echo "APPLE_DEVELOPER_TEAM not set — skipping IPA export"
-          fi
-
-      - name: Upload iOS artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobile-ios
-          path: |
-            artifacts/nexus-mobile/ios/build/*.ipa
-            artifacts/nexus-mobile/ios/build/*.xcarchive
-          retention-days: 3
-
-  # ──────────────────────────────────────────────────────────────────────────
-  # 6. DOCKER IMAGE (ghcr.io)
-  # ──────────────────────────────────────────────────────────────────────────
   docker-image:
     name: "🐳 Docker Image (ghcr.io)"
     if: ${{ always() && needs.build-web.result == 'success' }}
@@ -563,7 +391,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -603,32 +431,33 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ──────────────────────────────────────────────────────────────────────────
-  # 7. CREATE GITHUB RELEASE
+  # 6. CREATE GITHUB RELEASE
   # ──────────────────────────────────────────────────────────────────────────
   create-release:
     name: "🏷️ Create GitHub Release"
     # Run after every platform job, even if one of them fails.
     # The needs list only makes this job wait. The if condition is
     # the gate. It requires the version check, the web build, and
-    # the Android job. A failed iOS or macOS job does not block
-    # this job, so the Android APK and AAB still publish. A failed,
-    # skipped, or cancelled Android job blocks this job, so GitHub
-    # does not publish a release with no APK file. Platform
-    # artifacts are optional in the steps below, except the APK:
-    # a missing iOS or macOS folder is skipped, a missing APK
-    # fails the Prepare step.
+    # the Android job. A failed, skipped, or cancelled Android job
+    # blocks this job, so GitHub does not publish a release with
+    # no APK file. Platform artifacts are optional in the steps
+    # below, except the APK: a missing APK fails the Prepare step.
+    # Note: the macOS desktop job and the iOS job were removed.
+    # They failed on every release. The electron-builder.yml keeps
+    # the macOS section and the mobile package keeps the iOS
+    # commands, so a future fix can re-add the jobs.
     if: ${{ always() && needs.check-version.result == 'success' && needs.build-web.result == 'success' && needs.mobile-android.result == 'success' }}
-    needs: [build-web, desktop-linux, desktop-windows, desktop-macos, mobile-android, mobile-ios, docker-image, check-version]
+    needs: [build-web, desktop-linux, desktop-windows, mobile-android, docker-image, check-version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           path: release-artifacts/
 
@@ -657,10 +486,6 @@ jobs:
             cp release-artifacts/desktop-windows/* release-assets/ 2>/dev/null || true
           fi
 
-          # Desktop macOS
-          if [ -d "release-artifacts/desktop-macos" ]; then
-            cp release-artifacts/desktop-macos/* release-assets/ 2>/dev/null || true
-          fi
 
           # Mobile Android (APK is the required artifact; AAB is optional)
           if [ -d "release-artifacts/mobile-android" ]; then
@@ -672,10 +497,6 @@ jobs:
             find release-artifacts/mobile-android-aab -name "*.aab" -exec cp {} release-assets/android/ \;
           fi
 
-          # Mobile iOS
-          if [ -d "release-artifacts/mobile-ios" ]; then
-            cp release-artifacts/mobile-ios/*.ipa release-assets/ 2>/dev/null || true
-          fi
 
           # Android is required. The gate above requires the Android
           # job result. This check also fails if the APK file is

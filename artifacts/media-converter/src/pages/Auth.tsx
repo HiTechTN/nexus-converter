@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
+import { useT } from "../i18n";
 import {
   setAuthToken,
   useLogin,
@@ -19,6 +20,7 @@ export default function AuthPage({
   onAuthenticated,
   onCancel,
 }: AuthPageProps) {
+  const t = useT();
   const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +43,7 @@ export default function AuthPage({
       setAuthToken(result.token);
       onAuthenticated(result.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur inconnue");
+      setError(err instanceof Error ? err.message : t("auth.unknownError"));
     }
   };
 
@@ -53,12 +55,10 @@ export default function AuthPage({
     >
       <div className="glass-card rounded-xl p-6 sm:p-8">
         <h2 className="font-display text-xl tracking-wider text-center mb-1">
-          {mode === "login" ? "CONNEXION" : "INSCRIPTION"}
+          {mode === "login" ? t("auth.login") : t("auth.register")}
         </h2>
         <p className="text-xs font-body text-[#8888aa] text-center mb-6">
-          {mode === "login"
-            ? "Connectez-vous pour convertir vos médias."
-            : "Créez un compte gratuit. 5 conversions par jour."}
+          {mode === "login" ? t("auth.loginHint") : t("auth.registerHint")}
         </p>
 
         <div className="flex justify-center gap-1 mb-6">
@@ -76,7 +76,7 @@ export default function AuthPage({
                   : "bg-[#12122a] text-[#8888aa] border border-[#2a2a4a] hover:text-white"
               }`}
             >
-              {tab === "login" ? "CONNEXION" : "INSCRIPTION"}
+              {tab === "login" ? t("auth.login") : t("auth.register")}
             </button>
           ))}
         </div>
@@ -87,7 +87,7 @@ export default function AuthPage({
               htmlFor="auth-email"
               className="block text-xs font-display tracking-widest text-[#8888aa] mb-2 uppercase"
             >
-              Email
+              {t("auth.email")}
             </label>
             <input
               id="auth-email"
@@ -107,7 +107,7 @@ export default function AuthPage({
               htmlFor="auth-password"
               className="block text-xs font-display tracking-widest text-[#8888aa] mb-2 uppercase"
             >
-              Mot de passe
+              {t("auth.password")}
             </label>
             <input
               id="auth-password"
@@ -121,7 +121,7 @@ export default function AuthPage({
               onChange={(event) => setPassword(event.target.value)}
               className="w-full px-4 py-3 bg-[#0a0a1a] border border-[#2a2a4a] rounded-lg text-white
                          font-body text-sm focus:outline-none focus:border-[#e94560]"
-              placeholder="6 caractères minimum"
+              placeholder={t("auth.passwordHint")}
             />
           </div>
 
@@ -141,12 +141,12 @@ export default function AuthPage({
             {pending ? (
               <>
                 <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                PATIENTEZ...
+                {t("auth.wait")}
               </>
             ) : mode === "login" ? (
-              "SE CONNECTER"
+              t("auth.signIn")
             ) : (
-              "CRÉER LE COMPTE"
+              t("auth.createAccount")
             )}
           </button>
         </form>
@@ -157,7 +157,7 @@ export default function AuthPage({
             onClick={onCancel}
             className="mt-4 w-full px-4 py-2 text-xs font-body text-[#8888aa] hover:text-white transition-colors"
           >
-            Continuer sans compte
+            {t("auth.continueGuest")}
           </button>
         )}
       </div>

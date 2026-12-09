@@ -8,6 +8,7 @@ import {
 import GamingUI from "../components/GamingUI";
 import MediaPlayer from "../components/MediaPlayer";
 import { useSSE } from "../hooks/use-sse";
+import { useT } from "../i18n";
 
 interface HomeProps {
   jobId: string | null;
@@ -16,6 +17,7 @@ interface HomeProps {
 }
 
 export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
+  const t = useT();
   // ─── State ────────────────────────────────────────────────────────────────
   const [url, setUrl] = useState("");
   const [format, setFormat] = useState<"mp4" | "mkv" | "mp3" | "wav">(currentFormat as "mp4" | "mkv" | "mp3" | "wav" || "mp4");
@@ -82,7 +84,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       setMediaInfo(null);
       const message = error instanceof Error ? error.message : "";
       setInfoError(
-        message || "Aucun média détecté sur cette page. Essayez le lien direct du fichier."
+        message || t("home.noMedia")
       );
     }
   }, [url, mediaInfoMutation, toast]);
@@ -97,7 +99,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       });
       onJobStart(result.jobId, format);
     } catch {
-      toast("Échec du démarrage de la conversion", "error");
+      toast(t("home.failStart"), "error");
     }
   }, [url, format, quality, convertMutation, onJobStart, toast]);
 
@@ -111,7 +113,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       const result = await uploadMutation.mutateAsync(formData);
       onJobStart(result.jobId, format);
     } catch {
-      toast("Échec de l'upload", "error");
+      toast(t("home.failUpload"), "error");
     }
   }, [uploadFile, format, quality, uploadMutation, onJobStart, toast]);
 
@@ -168,10 +170,10 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
         <div className="text-center mb-2">
           <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wider mb-2">
             {sseProgress.status === "completed"
-              ? "CONVERSION TERMINÉE"
+              ? t("home.done")
               : sseProgress.status === "failed"
-                ? "CONVERSION ÉCHOUÉE"
-                : "CONVERSION EN COURS"}
+                ? t("home.failed")
+                : t("home.running")}
           </h2>
           <div className="w-24 h-0.5 bg-gradient-to-r from-transparent via-[#e94560] to-transparent mx-auto" />
         </div>
@@ -195,7 +197,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
             <div className="flex items-center gap-2 justify-center text-sm">
               <span className="text-[#00ff88]">✓</span>
               <span className="text-[#8888aa] font-body">
-                Conversion terminée — {sseProgress.fileName || "fichier prêt"}
+                {t("home.doneFile", { file: sseProgress.fileName || t("home.fileReady") })}
               </span>
             </div>
 
@@ -224,7 +226,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polygon points="5 3 19 12 5 21 5 3" />
                   </svg>
-                  LIRE LE FICHIER
+                  {t("home.playFile")}
                 </button>
               )}
               <a
@@ -239,7 +241,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                TÉLÉCHARGER
+                {t("home.download")}
               </a>
             </div>
           </motion.div>
@@ -251,12 +253,12 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
             animate={{ opacity: 1, y: 0 }}
             className="text-center"
           >
-            <p className="text-[#e94560] text-sm font-body mb-4">{sseProgress.message || "La conversion a échoué"}</p>
+            <p className="text-[#e94560] text-sm font-body mb-4">{sseProgress.message || t("home.failedGeneric")}</p>
             <button
               onClick={() => window.location.reload()}
               className="px-6 py-2 border border-[#e94560]/50 text-[#e94560] font-display text-sm rounded-lg hover:bg-[#e94560]/10 transition-all"
             >
-              RÉESSAYER
+              {t("home.retry")}
             </button>
           </motion.div>
         )}
@@ -283,13 +285,12 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
           animate={{ opacity: 1, y: 0 }}
           className="font-display text-3xl sm:text-4xl md:text-5xl font-bold tracking-wider px-2"
         >
-          CONVERTISSEUR
+          {t("home.title1")}
           <br />
-          <span className="text-[#e94560] neon-text">MÉDIA</span>
+          <span className="text-[#e94560] neon-text">{t("home.title2")}</span>
         </motion.h2>
         <p className="text-[#8888aa] font-body text-base sm:text-lg max-w-xl mx-auto px-4">
-          Téléchargez et convertissez vos médias depuis{" "}
-          <span className="text-white">n’importe quel site web</span> en un clic
+          {t("home.hero")}
         </p>
         <div className="flex flex-wrap justify-center gap-2 text-xs font-body text-[#666688]">
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">YouTube</span>
@@ -297,17 +298,14 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Instagram</span>
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Twitter/X</span>
           <span className="px-2 py-1 border border-[#2a2a4a] rounded">Twitch</span>
-          <span className="px-2 py-1 border border-[#2a2a4a] rounded">Lien direct .mp4/.mp3/.m3u8</span>
-          <span className="px-2 py-1 border border-[#2a2a4a] rounded">Page avec vidéo intégrée</span>
+          <span className="px-2 py-1 border border-[#2a2a4a] rounded">{t("home.directMedia")}</span>
+          <span className="px-2 py-1 border border-[#2a2a4a] rounded">{t("home.embeddedPage")}</span>
         </div>
         <p className="text-[#666688] text-[11px] font-body max-w-xl mx-auto px-4">
-          Collez une page de site connu, une page web ordinaire qui contient une
-          vidéo ou un audio, ou le lien direct vers un fichier. Les sites qui
-          demandent une connexion (compte requis) ne peuvent pas être lus sans
-          identifiants.
+          {t("home.heroNote")}
         </p>
         <p className="text-[#555577] text-[10px] font-body">
-          <kbd className="px-1 bg-[#1a1a2e] rounded">Ctrl</kbd>+<kbd className="px-1 bg-[#1a1a2e] rounded">Enter</kbd> pour lancer
+          <kbd className="px-1 bg-[#1a1a2e] rounded">Ctrl</kbd>+<kbd className="px-1 bg-[#1a1a2e] rounded">Enter</kbd> {t("home.ctrlEnter")}
         </p>
       </div>
 
@@ -325,7 +323,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
               }
             `}
           >
-            {tab === "url" ? "LIEN URL" : "UPLOAD FICHIER"}
+            {tab === "url" ? t("home.tabUrl") : t("home.tabUpload")}
           </button>
         ))}
       </div>
@@ -343,7 +341,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
             >
               <div className="text-center">
                 <p className="text-5xl mb-3">📂</p>
-                <p className="font-display text-lg text-white">Déposez votre fichier ici</p>
+                <p className="font-display text-lg text-white">{t("home.dropHere")}</p>
               </div>
             </motion.div>
           )}
@@ -361,7 +359,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
               {/* URL Input */}
               <div>
                 <label className="block text-xs font-display tracking-widest text-[#8888aa] mb-2 uppercase">
-                  URL du média
+                  {t("home.urlLabel")}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -376,7 +374,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                         handleFetchInfo();
                       }
                     }}
-                    placeholder="Collez n’importe quel lien : page vidéo, fichier .mp4/.mp3/.m3u8…"
+                    placeholder={t("home.urlPlaceholder")}
                     className="flex-1 px-4 py-3 bg-[#0a0a1a] border border-[#2a2a4a] rounded-lg text-white font-body text-sm
                                focus:outline-none focus:border-[#e94560] focus:shadow-[0_0_10px_rgba(233,69,96,0.2)]
                                placeholder:text-[#555577] transition-all"
@@ -390,10 +388,10 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                     {mediaInfoMutation.isPending ? (
                       <span className="flex items-center gap-2">
                         <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        ANALYSE
+                        {t("home.analysing")}
                       </span>
                     ) : (
-                      "ANALYSER"
+                      t("home.analyse")
                     )}
                   </button>
                 </div>
@@ -437,7 +435,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                         {mediaInfo.title}
                       </p>
                       <p className="text-xs font-body text-[#8888aa]">
-                        Durée: {formatDuration(mediaInfo.duration)}
+                        {t("home.duration", { time: formatDuration(mediaInfo.duration) })}
                       </p>
                     </div>
                   </motion.div>
@@ -502,10 +500,10 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
                   <div className="space-y-2">
                     <p className="text-4xl mb-2">📂</p>
                     <p className="font-display text-sm text-white">
-                      Glissez-déposez un fichier ici
+                      {t("home.dragDrop")}
                     </p>
                     <p className="text-xs text-[#8888aa] font-body">
-                      ou cliquez pour parcourir — Vidéo / Audio
+                      {t("home.orClick")}
                     </p>
                   </div>
                 )}
@@ -518,7 +516,7 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
         <div className="mt-6 space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-display tracking-widest text-[#8888aa] uppercase">
-              Format
+              {t("home.format")}
             </span>
             <div className="flex gap-2">
               {(["mp4", "mkv", "mp3", "wav"] as const).map((fmt) => (
@@ -556,14 +554,14 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
               {(convertMutation.isPending || uploadMutation.isPending) ? (
                 <>
                   <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  CONVERSION EN COURS...
+                  {t("home.convertingButton")}
                 </>
               ) : (
                 <>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <polygon points="5 3 19 12 5 21 5 3" />
                   </svg>
-                  LANCER LA CONVERSION
+                  {t("home.convertButton")}
                 </>
               )}
             </span>
@@ -595,9 +593,9 @@ export default function Home({ jobId, onJobStart, currentFormat }: HomeProps) {
       {/* Features Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 max-w-2xl mx-auto mt-6 sm:mt-8">
         {[
-          { icon: "🌐", title: "Tous les sites", desc: "1000+ sites connus, pages web ordinaires et liens directs" },
-          { icon: "⚡", title: "Temps réel", desc: "Progression en direct via SSE" },
-          { icon: "🧹", title: "Auto-nettoyage", desc: "Fichiers temporaires supprimés automatiquement" },
+          { icon: "🌐", title: t("feat.allSitesTitle"), desc: t("feat.allSitesDesc") },
+          { icon: "⚡", title: t("feat.realtimeTitle"), desc: t("feat.realtimeDesc") },
+          { icon: "🧹", title: t("feat.cleanTitle"), desc: t("feat.cleanDesc") },
         ].map((feature) => (
           <motion.div
             key={feature.title}

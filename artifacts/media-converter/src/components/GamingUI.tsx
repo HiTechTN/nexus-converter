@@ -1,6 +1,7 @@
 import { useState, useEffect, createContext, useContext, useCallback, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useHealthCheck } from "@workspace/api-client-react";
+import { useT } from "../i18n";
 
 /* ─── Toast Context ───────────────────────────────────────────────────────── */
 
@@ -107,6 +108,7 @@ function Header({
   jobId: string | null;
   onReset: () => void;
 }) {
+  const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const { data: health } = useHealthCheck();
 
@@ -128,7 +130,7 @@ function Header({
               <span className="text-white hidden xs:inline sm:inline"> CONVERTER</span>
             </h1>
             <p className="text-[#8888aa] text-[10px] sm:text-xs font-body -mt-0.5 tracking-widest uppercase hidden sm:block">
-              Media Conversion Engine
+              {t("app.tagline")}
             </p>
           </div>
         </div>
@@ -139,7 +141,7 @@ function Header({
           <div className="items-center gap-2 text-xs font-body hidden sm:flex">
             <StatusDot status={health?.status || "ok"} />
             <span className="text-[#8888aa]">
-              {health?.status === "ok" ? "SYSTEM OK" : "DEGRADED"}
+              {health?.status === "ok" ? t("header.systemOk") : t("header.degraded")}
             </span>
           </div>
 
@@ -151,7 +153,7 @@ function Header({
           {/* Keyboard hint */}
           <div className="hidden md:flex items-center gap-1 text-[10px] text-[#555577] font-body border border-[#2a2a4a] rounded px-2 py-1">
             <kbd className="px-1 bg-[#1a1a2e] rounded text-[#8888aa]">N</kbd>
-            <span>Nouveau</span>
+            <span>{t("header.new")}</span>
           </div>
 
           {/* Reset button */}
@@ -164,7 +166,7 @@ function Header({
                          border border-[#e94560]/50 text-[#e94560] rounded
                          hover:bg-[#e94560]/10 transition-all whitespace-nowrap"
             >
-              NOUVEAU
+              {t("header.newButton")}
             </motion.button>
           )}
 
@@ -172,7 +174,7 @@ function Header({
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             className="sm:hidden p-1.5 text-[#8888aa] hover:text-white"
-            aria-label="Menu"
+            aria-label={t("header.menu")}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               {menuOpen ? (
@@ -198,7 +200,7 @@ function Header({
           <span>
             API:{" "}
             <span className={health?.status === "ok" ? "text-[#00ff88]" : "text-[#ffaa00]"}>
-              {health?.status === "ok" ? "ONLINE" : "DEGRADED"}
+              {health?.status === "ok" ? t("header.online") : t("header.degraded")}
             </span>
           </span>
           <span>
@@ -229,19 +231,19 @@ function Header({
               <div className="flex justify-between">
                 <span>API</span>
                 <span className={health?.status === "ok" ? "text-[#00ff88]" : "text-[#ffaa00]"}>
-                  {health?.status === "ok" ? "ONLINE" : "DEGRADED"}
+                  {health?.status === "ok" ? t("header.online") : t("header.degraded")}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>yt-dlp</span>
                 <span className={health?.checks?.["yt-dlp"] ? "text-[#00ff88]" : "text-[#e94560]"}>
-                  {health?.checks?.["yt-dlp"] ? "✓ Installé" : "✗ Manquant"}
+                  {health?.checks?.["yt-dlp"] ? t("header.installed") : t("header.missing")}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>FFmpeg</span>
                 <span className={health?.checks?.ffmpeg ? "text-[#00ff88]" : "text-[#e94560]"}>
-                  {health?.checks?.ffmpeg ? "✓ Installé" : "✗ Manquant"}
+                  {health?.checks?.ffmpeg ? t("header.installed") : t("header.missing")}
                 </span>
               </div>
               <div className="flex justify-between border-t border-[#2a2a4a] pt-2 mt-2 text-[10px]">
@@ -333,12 +335,13 @@ function QualitySelector({
   quality: string;
   onChange: (q: string) => void;
 }) {
+  const t = useT();
   const qualities = ["480p", "720p", "1080p", "4k", "best"];
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center gap-2">
       <span className="text-xs font-display tracking-wider uppercase text-[#8888aa]">
-        Qualité
+        {t("quality.label")}
       </span>
       <div className="flex flex-wrap gap-1">
         {qualities.map((q) => (
@@ -376,6 +379,7 @@ function ProgressDisplay({
   status: string;
   fileName?: string;
 }) {
+  const t = useT();
   const isComplete = status === "completed";
   const isFailed = status === "failed";
   const displayPercent = isComplete ? 100 : Math.round(percent);
@@ -389,7 +393,7 @@ function ProgressDisplay({
       {/* Status */}
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-display text-xs sm:text-sm tracking-widest uppercase text-[#8888aa]">
-          {isComplete ? "Terminé" : isFailed ? "Erreur" : "Conversion"}
+          {isComplete ? t("progress.done") : isFailed ? t("progress.error") : t("progress.converting")}
         </h3>
         {isComplete ? (
           <span className="text-[#00ff88] text-lg">✓</span>
@@ -398,7 +402,7 @@ function ProgressDisplay({
         ) : (
           <div className="flex items-center gap-2">
             <div className="w-2 h-2 bg-[#e94560] rounded-full animate-pulse" />
-            <span className="text-[10px] sm:text-xs font-body text-[#8888aa]">PROCESSING</span>
+            <span className="text-[10px] sm:text-xs font-body text-[#8888aa]">{t("progress.processing")}</span>
           </div>
         )}
       </div>
@@ -416,7 +420,7 @@ function ProgressDisplay({
       {/* Details */}
       <div className="flex items-center justify-between text-[10px] sm:text-xs font-body flex-wrap gap-1">
         <span className="text-[#e94560] font-display">{displayPercent}%</span>
-        {speed && <span className="text-[#8888aa]">Vitesse: {speed}</span>}
+        {speed && <span className="text-[#8888aa]">{t("progress.speed", { speed })}</span>}
         {eta !== undefined && eta > 0 && (
           <span className="text-[#8888aa]">
             ETA: {Math.floor(eta / 60)}:{String(eta % 60).padStart(2, "0")}
@@ -442,7 +446,7 @@ function ProgressDisplay({
           animate={{ opacity: 1 }}
           className="mt-3 text-xs sm:text-sm text-[#e94560] font-body"
         >
-          La conversion a échoué. Veuillez réessayer.
+          {t("progress.failedTry")}
         </motion.p>
       )}
     </motion.div>

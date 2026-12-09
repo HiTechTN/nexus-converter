@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useT } from "../i18n";
 
 interface MediaPlayerProps {
   /** URL du fichier média à lire */
@@ -25,6 +26,7 @@ export default function MediaPlayer({
   mimeType,
   onDownload,
 }: MediaPlayerProps) {
+  const t = useT();
   const mediaRef = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -191,7 +193,7 @@ export default function MediaPlayer({
       setIsPlaying(true);
     };
     const onError = () => {
-      setError("Impossible de charger le média. Le fichier est peut-être corrompu ou dans un format non supporté.");
+      setError(t("player.loadError"));
     };
 
     media.addEventListener("play", onPlay);
@@ -268,10 +270,10 @@ export default function MediaPlayer({
             </div>
             <div className="min-w-0 flex-1">
               <p className="font-display text-sm sm:text-base text-white truncate">
-                {fileName || "Fichier audio"}
+                {fileName || t("player.audioFile")}
               </p>
               <p className="text-xs text-[#8888aa] font-body">
-                {isPlaying ? "Lecture en cours..." : "Prêt"}
+                {isPlaying ? t("player.playing") : t("player.ready")}
               </p>
             </div>
           </div>
@@ -299,7 +301,7 @@ export default function MediaPlayer({
               <button
                 onClick={togglePlay}
                 className="p-2 rounded-full hover:bg-white/5 transition-all"
-                aria-label={isPlaying ? "Pause" : "Play"}
+                aria-label={isPlaying ? t("player.pause") : t("player.play")}
               >
                 {isBuffering ? (
                   <svg className="animate-spin w-5 h-5 sm:w-6 sm:h-6 text-[#e94560]" viewBox="0 0 24 24" fill="none">
@@ -398,7 +400,7 @@ export default function MediaPlayer({
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                TÉLÉCHARGER
+                {t("player.download")}
               </button>
             )}
           </div>
@@ -447,7 +449,7 @@ export default function MediaPlayer({
                 whileTap={{ scale: 0.9 }}
                 className="w-14 h-14 sm:w-20 sm:h-20 rounded-full bg-[#e94560]/80 backdrop-blur-sm flex items-center justify-center
                            shadow-lg shadow-[#e94560]/30 hover:bg-[#e94560] transition-all"
-                aria-label={isPlaying ? "Pause" : "Play"}
+                aria-label={isPlaying ? t("player.pause") : t("player.play")}
               >
                 {isBuffering ? (
                   <svg className="animate-spin w-6 h-6 sm:w-8 sm:h-8 text-white" viewBox="0 0 24 24" fill="none">
@@ -489,7 +491,7 @@ export default function MediaPlayer({
                   <button
                     onClick={togglePlay}
                     className="p-1 sm:p-1.5 rounded hover:bg-white/10 transition-all"
-                    aria-label={isPlaying ? "Pause" : "Play"}
+                    aria-label={isPlaying ? t("player.pause") : t("player.play")}
                   >
                     {isPlaying ? (
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 sm:w-5 sm:h-5">
@@ -583,7 +585,7 @@ export default function MediaPlayer({
                         <polyline points="7 10 12 15 17 10" />
                         <line x1="12" y1="15" x2="12" y2="3" />
                       </svg>
-                      <span className="hidden sm:inline">TÉLÉCHARGER</span>
+                      <span className="hidden sm:inline">{t("player.download")}</span>
                     </button>
                   )}
 
@@ -591,7 +593,7 @@ export default function MediaPlayer({
                   <button
                     onClick={toggleFullscreen}
                     className="p-1 sm:p-1.5 rounded hover:bg-white/10 transition-all"
-                    aria-label="Plein écran"
+                    aria-label={t("player.fullscreen")}
                   >
                     {isFullscreen ? (
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -634,7 +636,7 @@ export default function MediaPlayer({
               <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" opacity="0.3" />
               <path d="M12 2a10 10 0 019.95 9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
             </svg>
-            <p className="text-xs text-[#8888aa] font-body">Chargement...</p>
+            <p className="text-xs text-[#8888aa] font-body">{t("player.loading")}</p>
           </div>
         </div>
       )}

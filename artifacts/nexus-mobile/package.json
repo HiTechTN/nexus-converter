@@ -1,6 +1,6 @@
 {
   "name": "@workspace/nexus-mobile",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "NEXUS CONVERTER — Mobile Application (Capacitor)",
   "private": true,
   "type": "module",

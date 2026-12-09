@@ -10,10 +10,13 @@ import Home from "./pages/Home";
 import AuthPage from "./pages/Auth";
 import GamingUI from "./components/GamingUI";
 import ToolHealthBanner from "./components/ToolHealthBanner";
+import { useT, useLang, LANGS } from "./i18n";
 
 const EMAIL_KEY = "nexus_user_email";
 
 export default function App() {
+  const t = useT();
+  const { lang, setLang } = useLang();
   const [jobId, setJobId] = useState<string | null>(null);
   const [currentFormat, setCurrentFormat] = useState<string>("mp4");
   const [token, setToken] = useState<string | null>(() => getAuthToken());
@@ -93,6 +96,19 @@ export default function App() {
             ) : (
               <>
                 <div className="flex items-center justify-end gap-3 mb-4 text-xs font-body">
+                  <label className="flex items-center gap-1.5 text-[#8888aa]">
+                    <span className="sr-only">Language</span>
+                    <select
+                      value={lang}
+                      onChange={(e) => setLang(e.target.value as typeof lang)}
+                      className="px-2 py-1.5 bg-[#12122a] border border-[#2a2a4a] rounded text-[#8888aa] hover:text-white"
+                      aria-label="Language"
+                    >
+                      {LANGS.map((l) => (
+                        <option key={l.code} value={l.code}>{l.label}</option>
+                      ))}
+                    </select>
+                  </label>
                   {token ? (
                     <>
                       <span className="text-[#8888aa]">{email}</span>
@@ -101,7 +117,7 @@ export default function App() {
                         className="px-3 py-1.5 border border-[#2a2a4a] rounded text-[#8888aa]
                                    hover:text-white hover:border-[#e94560]/50 transition-all"
                       >
-                        DÉCONNEXION
+                        {t("app.logout")}
                       </button>
                     </>
                   ) : (
@@ -110,7 +126,7 @@ export default function App() {
                       className="px-3 py-1.5 border border-[#2a2a4a] rounded text-[#8888aa]
                                  hover:text-white hover:border-[#e94560]/50 transition-all"
                     >
-                      CONNEXION / INSCRIPTION
+                      {t("app.loginRegister")}
                     </button>
                   )}
                 </div>
@@ -136,10 +152,10 @@ export default function App() {
             <div className="container mx-auto px-4 text-center">
               <p className="text-[#8888aa] text-sm font-body">
                 <span className="font-display text-[#e94560] text-xs">NEXUS</span>{" "}
-                CONVERTER v{health?.version ?? ""} &mdash; Propulsé par yt-dlp &amp; FFmpeg
+                CONVERTER v{health?.version ?? ""} &mdash; {t("app.footerPowered")}
               </p>
               <p className="text-[#555577] text-[10px] font-body mt-1">
-                <kbd className="px-1 bg-[#1a1a2e] rounded">N</kbd> Nouvelle conversion
+                <kbd className="px-1 bg-[#1a1a2e] rounded">N</kbd> {t("app.footerNew")}
               </p>
             </div>
           </footer>

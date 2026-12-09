@@ -2,12 +2,14 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { useHealthCheck, useUpdateTools } from "@workspace/api-client-react";
 import { useToast } from "./GamingUI";
+import { useT } from "../i18n";
 
 /**
  * Shows why YouTube may offer fewer formats, directly in the page.
  * The user can fix it with the update button, without reading server logs.
  */
 export default function ToolHealthBanner() {
+  const t = useT();
   const { data: health, refetch } = useHealthCheck();
   const updateTools = useUpdateTools();
   const { toast } = useToast();
@@ -27,13 +29,13 @@ export default function ToolHealthBanner() {
       const failed = data.results.filter((result) => !result.ok).length;
       toast(
         failed > 0
-          ? `Mise à jour terminée avec ${failed} échec(s)`
-          : "Outils mis à jour",
+          ? t("banner.doneFailed", { count: failed })
+          : t("banner.doneOk"),
         failed > 0 ? "error" : "success"
       );
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "La mise à jour a échoué",
+        err instanceof Error ? err.message : t("banner.failed"),
         "error"
       );
     }
@@ -46,16 +48,16 @@ export default function ToolHealthBanner() {
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       className="max-w-2xl mx-auto mb-6 rounded-xl border border-[#ffaa00]/40 bg-[#ffaa00]/5 p-4"
-      aria-label="État des outils YouTube"
+      aria-label={t("banner.label")}
     >
       <div className="flex items-start gap-2 mb-3">
         <span className="text-[#ffaa00] text-sm mt-0.5">⚠</span>
         <div className="flex-1">
           <h2 className="font-display text-xs tracking-widest text-[#ffaa00] uppercase">
-            YouTube donne moins de formats
+            {t("banner.title")}
           </h2>
           <p className="text-xs font-body text-[#8888aa] mt-1">
-            Ces outils manquent ou sont anciens sur ce serveur.
+            {t("banner.note")}
           </p>
         </div>
       </div>
@@ -91,10 +93,10 @@ export default function ToolHealthBanner() {
         {updateTools.isPending ? (
           <>
             <span className="w-3 h-3 border-2 border-[#0a0a1a]/30 border-t-[#0a0a1a] rounded-full animate-spin" />
-            MISE À JOUR EN COURS...
+            {t("banner.updating")}
           </>
         ) : (
-          "METTRE À JOUR LES OUTILS"
+          t("banner.update")
         )}
       </button>
     </motion.section>

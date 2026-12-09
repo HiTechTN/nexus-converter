@@ -11,6 +11,7 @@ import {
   isPrivateOrLocalAddress,
   isPrivateOrLocalHost,
   isSafeMediaUrl,
+  pinUrlToAddress,
   toMediaInfo,
 } from "../services/ytdlp.js";
 
@@ -83,12 +84,33 @@ describe("resolved address safety (a public name can point to a private address)
       { address: "93.184.216.34", family: 4 },
       { address: "2606:2800:220:1:248:1893:25c8:1946", family: 6 },
     ]);
-    await expect(assertSafeMediaUrl("https://example.com/video.mp4")).resolves.toBeUndefined();
+    await expect(assertSafeMediaUrl("https://example.com/video.mp4")).resolves.toEqual({
+      url: "https://example.com/video.mp4",
+      host: "example.com",
+      address: "93.184.216.34",
+    });
   });
 
   it("does not resolve a literal public address", async () => {
-    await expect(assertSafeMediaUrl("https://8.8.8.8/video.mp4")).resolves.toBeUndefined();
+    await expect(assertSafeMediaUrl("https://8.8.8.8/video.mp4")).resolves.toEqual({
+      url: "https://8.8.8.8/video.mp4",
+      host: "8.8.8.8",
+      address: "8.8.8.8",
+    });
     expect(lookupMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the real name and carries the checked address", () => {
+    expect(pinUrlToAddress("https://example.com:8443/a/b.mp4?x=1", "93.184.216.34")).toEqual({
+      url: "https://example.com:8443/a/b.mp4?x=1",
+      host: "example.com",
+      address: "93.184.216.34",
+    });
+    expect(pinUrlToAddress("https://example.com/v.mp4", "2606:2800::1")).toEqual({
+      url: "https://example.com/v.mp4",
+      host: "example.com",
+      address: "2606:2800::1",
+    });
   });
 
   it("refuses when the name does not resolve", async () => {

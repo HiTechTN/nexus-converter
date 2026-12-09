@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="ar-TN" dir="rtl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="NEXUS CONVERTER - Application full-stack de téléchargement et conversion de médias. Supporte 1000+ sites (YouTube, TikTok, Instagram, Twitch...)." />
+  <meta name="description" content="NEXUS CONVERTER — تطبيق تنزيل وتحويل الوسائط. أكثر من 1000 موقع (YouTube، TikTok، Instagram، Twitch...)." />
   <meta name="theme-color" content="#0a0a1a" />
   <meta property="og:title" content="NEXUS CONVERTER" />
   <meta property="og:description" content="Application full-stack de téléchargement et conversion de médias" />
   <meta property="og:type" content="website" />
-  <title>NEXUS CONVERTER — Conversion de médias</title>
+  <title>NEXUS CONVERTER — تحويل الوسائط</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Noto+Kufi+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     /* ═══════════════════════════════════════════════════════════════════════
        RESET & BASE
@@ -19,7 +19,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
-      font-family: 'Rajdhani', sans-serif;
+      font-family: 'Noto Kufi Arabic', 'Rajdhani', sans-serif;
       background: #0a0a1a;
       color: #e0e0ff;
       line-height: 1.6;
@@ -33,7 +33,7 @@
     /* ═══════════════════════════════════════════════════════════════════════
        UTILITIES
        ═══════════════════════════════════════════════════════════════════════ */
-    .font-display { font-family: 'Orbitron', monospace; }
+    .font-display { font-family: 'Noto Kufi Arabic', 'Orbitron', monospace; letter-spacing: 0; }
     .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
     .section { padding: 80px 0; }
     .section-title {
@@ -528,11 +528,11 @@
       </svg>
     </button>
     <nav>
-      <a href="#features">Fonctionnalités</a>
-      <a href="#install">Installation</a>
-      <a href="#usage">Utilisation</a>
+      <a href="#features">المزايا</a>
+      <a href="#install">التركيب</a>
+      <a href="#usage">الاستعمال</a>
       <a href="#api">API</a>
-      <a href="#demo">Live Demo</a>
+      <a href="#demo">جرّب مباشرة</a>
       <a href="https://github.com/HiTechTN/nexus-converter" target="_blank" class="nav-cta">GitHub</a>
     </nav>
   </div>
@@ -546,7 +546,7 @@
     <div class="hero-content">
       <div class="hero-text fade-in-up">
         <div class="hero-badge">
-          <span>⚡</span> v1.2.0 — Open Source
+          <span>⚡</span> v2.0.5 — Open Source
         </div>
         <h1>
           Convertissez<br/>
@@ -563,13 +563,13 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
             </svg>
-            Copier la commande
+            انسخ الأمر
           </a>
           <a href="#demo" class="btn btn-secondary">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="5 3 19 12 5 21 5 3"/>
             </svg>
-            Tester l'API
+            جرّب الـ API
           </a>
           <a href="https://github.com/HiTechTN/nexus-converter" target="_blank" class="btn btn-github">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -579,9 +579,9 @@
           </a>
         </div>
         <div class="hero-stats">
-          <div class="hero-stat"><h3>1000+</h3><p>Sites supportés</p></div>
-          <div class="hero-stat"><h3>4</h3><p>Formats (MP4/MKV/MP3/WAV)</p></div>
-          <div class="hero-stat"><h3>⚡</h3><p>Temps réel (SSE)</p></div>
+          <div class="hero-stat"><h3>1000+</h3><p>موقع مدعوم</p></div>
+          <div class="hero-stat"><h3>4</h3><p>صيغ (MP4/MKV/MP3/WAV)</p></div>
+          <div class="hero-stat"><h3>⚡</h3><p>في الوقت الحقيقي (SSE)</p></div>
         </div>
       </div>
       <div class="hero-visual fade-in-up">
@@ -620,9 +620,9 @@
 <!-- ═══ FEATURES ═══ -->
 <section class="section" id="features" style="padding-top:40px;">
   <div class="container">
-    <h2 class="section-title">Fonctionnalités <span>clés</span></h2>
+    <h2 class="section-title">المزايا <span>الأساسية</span></h2>
     <div class="section-divider"></div>
-    <p class="section-subtitle">Tout ce dont vous avez besoin pour télécharger et convertir vos médias</p>
+    <p class="section-subtitle">كل شيء تحتاجو باش تنزّل وتحوّل الوسائط متاعك</p>
     <div class="features-grid">
       <div class="feature-card"><div class="feature-icon">🌐</div><h3>1000+ Sites</h3><p>YouTube, TikTok, Instagram, Twitter/X, Twitch, Vimeo, Reddit et des milliers d'autres.</p></div>
       <div class="feature-card"><div class="feature-icon">📁</div><h3>Drag &amp; Drop</h3><p>Upload de fichiers locaux directement depuis votre navigateur avec glisser-déposer.</p></div>
@@ -640,9 +640,9 @@
 <!-- ═══ INSTALLATION ═══ -->
 <section class="section" id="install">
   <div class="container">
-    <h2 class="section-title">Installation <span>rapide</span></h2>
+    <h2 class="section-title">تركيب <span>سريع</span></h2>
     <div class="section-divider"></div>
-    <p class="section-subtitle">3 méthodes au choix. Choisissez celle qui vous convient.</p>
+    <p class="section-subtitle">ثلاثة طرق، اختار اللي تناسبك.</p>
 
     <div class="install-tabs">
       <button class="install-tab active" data-tab="auto">⚡ Auto</button>
@@ -881,7 +881,7 @@
 <!-- ═══ API TESTER ═══ -->
 <section class="section" id="demo" style="background:rgba(18,18,42,0.2);">
   <div class="container">
-    <h2 class="section-title">Live <span>Demo</span></h2>
+    <h2 class="section-title">جرّب <span>مباشرة</span></h2>
     <div class="section-divider"></div>
     <p class="section-subtitle">Testez l'API en direct — Lancez d'abord l'image <strong>GitHub Packages</strong> :</p>
     <div style="text-align:center;margin-bottom:24px;">
@@ -893,8 +893,11 @@ docker run -d -p $PORT:3000 ghcr.io/hitechtn/nexus-converter:edge \
     <p class="section-subtitle" style="margin-top:0;">Puis entrez une URL YouTube ci-dessous pour voir les métadonnées :</p>
     <div class="api-tester">
       <div class="tester-input-group">
+        <input type="url" id="tester-api-url" placeholder="http://localhost:3000" aria-label="URL de l'API Docker locale" />
+      </div>
+      <div class="tester-input-group">
         <input type="url" id="tester-url" placeholder="https://www.youtube.com/watch?v=..." />
-        <button id="tester-btn" onclick="testAPI()">Tester</button>
+        <button id="tester-btn" onclick="testAPI()">جرّب</button>
       </div>
       <div id="tester-status"></div>
       <div id="tester-loading" class="tester-loading" style="display:none;">
@@ -910,7 +913,7 @@ docker run -d -p $PORT:3000 ghcr.io/hitechtn/nexus-converter:edge \
 <section class="cta-section">
   <div class="container">
     <h2>Prêt à <span style="color:#e94560;">convertir</span> ?</h2>
-    <p>Clonez le dépôt, lancez l'installation et commencez à convertir vos médias en quelques secondes.</p>
+    <p>انسخ الريبو، شغّل التركيب، وابدأ تحوّل الوسائط متاعك في ثواني.</p>
     <div class="cta-buttons">
       <a href="https://github.com/HiTechTN/nexus-converter" target="_blank" class="btn btn-primary">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -918,7 +921,7 @@ docker run -d -p $PORT:3000 ghcr.io/hitechtn/nexus-converter:edge \
         </svg>
         Voir sur GitHub
       </a>
-      <a href="#install" class="btn btn-secondary">Guide d'installation</a>
+      <a href="#install" class="btn btn-secondary">دليل التركيب</a>
     </div>
   </div>
 </section>
@@ -940,7 +943,7 @@ docker run -d -p $PORT:3000 ghcr.io/hitechtn/nexus-converter:edge \
         <span style="color:#e94560;">NEXUS</span> CONVERTER
       </span>
     </div>
-    <p>&copy; 2026 — Open Source (MIT) — Propulsé par yt-dlp &amp; FFmpeg</p>
+    <p>&copy; 2026 — Open Source (MIT) — يخدم بـ yt-dlp &amp; FFmpeg</p>
     <div class="links">
       <a href="https://github.com/HiTechTN/nexus-converter">GitHub</a>
       <a href="https://github.com/HiTechTN/nexus-converter/issues">Signaler un bug</a>
@@ -1080,15 +1083,16 @@ docker run -d -p $PORT:3000 ghcr.io/hitechtn/nexus-converter:edge \
     result.textContent = '';
     status.innerHTML = '';
 
+    const customBase = (document.getElementById('tester-api-url')?.value || '').trim().replace(/\/$/, '');
     let found = false;
-    for (let port = 3000; port <= 3010; port++) {
+    const baseCandidates = customBase ? [customBase] : Array.from({length: 11}, (_, i) => 'http://localhost:' + (3000 + i));
+    for (const baseUrl of baseCandidates) {
       try {
-        const baseUrl = 'http://localhost:' + port;
         const response = await fetch(baseUrl + '/api/media/info', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url }),
-          signal: AbortSignal.timeout(2000),
+          signal: AbortSignal.timeout(60000),
         });
 
         if (response.ok) {

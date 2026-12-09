@@ -56,6 +56,7 @@ docker compose up --build -d
 | ⚡ **Progression temps réel** | Server-Sent Events (SSE) |
 | 🧹 **Nettoyage auto** | Fichiers temporaires supprimés après téléchargement |
 | 🎮 **Design gaming** | Interface sombre "Red Magic" |
+| 🌍 **Langues** | Arabe tunisien (défaut, RTL), français, English — sélecteur en haut à droite |
 | 🐧🪟🤖 **Multi-plateforme** | Linux, Windows, Android (releases) |
 
 ---
@@ -87,11 +88,12 @@ nexus-converter/
 │   │       ├── hooks/use-sse.ts
 │   │       └── components/GamingUI.tsx
 │   ├── nexus-desktop/       # Electron shell
-│   └── nexus-mobile/        # Capacitor (Android/iOS)
+│   └── nexus-mobile/        # Capacitor (Android; iOS project not in the repo)
 ├── lib/
 │   ├── api-spec/            # Contrat API OpenAPI 3.1
 │   ├── api-client-react/    # Hooks React Query générés
 │   └── api-zod/             # Schémas Zod
+├── docs/index.html          # Landing page (GitHub Pages, arabe tunisien RTL)
 ├── install.sh               # Installateur automatique
 ├── start.sh                 # Lanceur développement
 ├── Dockerfile               # Multi-stage
@@ -125,6 +127,10 @@ cp .env.example .env
 | `YTDLP_PATH` | auto | Chemin yt-dlp |
 | `TMP_DIR` | `./tmp` | Dossier temporaire |
 | `MAX_FILE_SIZE_MB` | `500` | Taille max upload |
+| `JOBS_DIR` | `./data/jobs` | Conversions terminées (conservées après redémarrage) |
+| `JOB_RETENTION_HOURS` | `1` | Durée de conservation d'une conversion terminée (heures) |
+| `CONVERSION_TIMEOUT_SECONDS` | `600` | Délai max d'une conversion (secondes) |
+| `MAX_CONCURRENT_CONVERSIONS` | `2` | Conversions simultanées max (les autres attendent) |
 
 ---
 

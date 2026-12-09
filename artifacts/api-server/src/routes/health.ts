@@ -1,6 +1,11 @@
 import { Router, type Request, type Response } from "express";
 import { checkYtDlp, getYtDlpDiagnostics } from "../services/ytdlp.js";
 import { checkFfmpeg, getFfmpegVersion } from "../services/ffmpeg.js";
+import {
+  conversionLimits,
+  getRunningConversionCount,
+  getWaitingConversionCount,
+} from "../services/conversion-limits.js";
 import { existsSync, mkdirSync, readFileSync } from "fs";
 
 // dist/routes/health.js and src/routes/health.ts both sit two levels below the package.
@@ -39,6 +44,12 @@ router.get("/api/healthz", (_req: Request, res: Response) => {
       "yt-dlp": ytDlpOk,
       ffmpeg: ffmpegOk,
       tmp_dir: tmpDirOk,
+    },
+    conversions: {
+      timeoutSeconds: conversionLimits.timeoutSeconds,
+      maxConcurrent: conversionLimits.maxConcurrent,
+      running: getRunningConversionCount(),
+      waiting: getWaitingConversionCount(),
     },
     // Why YouTube may offer fewer formats
     youtube,

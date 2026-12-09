@@ -32,7 +32,7 @@ describe("ErrorBoundary", () => {
         <ThrowingComponent message="Test crash" />
       </ErrorBoundary>
     );
-    expect(screen.getByText("ERREUR CRITIQUE")).toBeInTheDocument();
+    expect(screen.getByText("غلطة كبيرة")).toBeInTheDocument();
     expect(screen.getByText("Test crash")).toBeInTheDocument();
   });
 
@@ -43,7 +43,7 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>
     );
     expect(screen.getByText("Custom fallback")).toBeInTheDocument();
-    expect(screen.queryByText("ERREUR CRITIQUE")).not.toBeInTheDocument();
+    expect(screen.queryByText("غلطة كبيرة")).not.toBeInTheDocument();
   });
 
   it("recovers when child stops throwing after reset", () => {
@@ -53,7 +53,7 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>
     );
 
-    expect(screen.getByText("ERREUR CRITIQUE")).toBeInTheDocument();
+    expect(screen.getByText("غلطة كبيرة")).toBeInTheDocument();
 
     // Click reset — but since the child still throws, it will re-catch
     // Instead, test with a toggle component
@@ -71,7 +71,7 @@ describe("ErrorBoundary", () => {
 
     // Stop throwing before reset
     shouldThrow = false;
-    fireEvent.click(screen.getByText("RÉESSAYER"));
+    fireEvent.click(screen.getByText("عاود المحاولة"));
 
     expect(screen.getByText("Recovered")).toBeInTheDocument();
   });

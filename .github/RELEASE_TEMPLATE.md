@@ -18,7 +18,6 @@ curl -fsSL https://raw.githubusercontent.com/HiTechTN/nexus-converter/main/insta
 | 🐧 **Linux** | `.AppImage` `.deb` `.tar.gz` | Voir les assets ci-dessous |
 | 🪟 **Windows** | `.exe` `.portable.exe` | Voir les assets ci-dessous |
 | 🤖 **Android** | `.apk` `.aab` | Voir les assets ci-dessous |
-| 🍎 **iOS** | `.ipa` | Voir les assets ci-dessous |
 | 🌐 **Web** | GitHub Pages | https://hitechtn.github.io/nexus-converter |
 
 ### ✨ Fonctionnalités
@@ -36,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/HiTechTN/nexus-converter/main/insta
 
 - **Frontend**: React 18 + Vite 5 + Tailwind 4 + Framer Motion
 - **Desktop**: Electron 30 + electron-builder
-- **Mobile**: Capacitor 6 (Android + iOS)
+- **Mobile**: Capacitor 6 (Android)
 - **Backend**: Express 5 + TypeScript
 - **Validation**: Zod + OpenAPI 3.1
 - **Monorepo**: pnpm workspaces

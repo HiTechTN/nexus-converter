@@ -29,6 +29,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ─── Arabic (RTL) ─────────────────────────────────────────────────────────── */
+
+[dir="rtl"] body,
+[dir="rtl"] .font-body {
+  font-family: "Noto Kufi Arabic", "Rajdhani", sans-serif;
+}
+
+[dir="rtl"] .font-display {
+  font-family: "Noto Kufi Arabic", "Orbitron", sans-serif;
+  letter-spacing: 0;
+}
+
 /* ─── Font Classes ─────────────────────────────────────────────────────────── */
 
 .font-display {
